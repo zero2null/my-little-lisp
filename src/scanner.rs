@@ -7,6 +7,8 @@ pub enum Token {
     Tick,
     Comma,
     Number(i64),
+    Text(String),
+    Symbol(String),
 }
 
 pub struct Scanner<IT>
@@ -28,7 +30,9 @@ where
 }
 
 #[derive(Debug)]
-enum ScannerError {}
+enum ScannerError {
+    Hmm,
+}
 
 fn c_to_i(c: char) -> Option<i64> {
     c.to_digit(10).map(|x| x as i64)
@@ -55,6 +59,50 @@ where
             }
             None => {
                 return Ok(num);
+            }
+        }
+    }
+}
+
+fn consume_text<IT>(iter: &mut Peekable<IT>) -> Result<String, ScannerError>
+where
+    IT: Iterator<Item = char>,
+{
+    let mut txt: String = String::new();
+    if iter.next() != Some('"') {
+        return Err(ScannerError::Hmm);
+    }
+    loop {
+        match iter.peek() {
+            Some('"') => {
+                iter.next();
+                return Ok(txt);
+            }
+            Some(_) => {
+                txt.push(iter.next().unwrap());
+            }
+            None => {
+                return Ok(txt);
+            }
+        }
+    }
+}
+
+fn consume_symbol<IT>(iter: &mut Peekable<IT>, mut buf: String) -> Result<String, ScannerError>
+where
+    IT: Iterator<Item = char>,
+{
+    loop {
+        match iter.peek() {
+            Some('"') | Some(',') | Some('(') | Some(')') | Some(' ') => {
+                return Ok(buf);
+            }
+            Some(ch) if ch.is_ascii_graphic() => {
+                println!("ch {}", ch);
+                buf.push(iter.next().unwrap());
+            }
+            Some(_) | None => {
+                return Ok(buf);
             }
         }
     }
@@ -101,14 +149,24 @@ where
                                 return Some(Token::Number(
                                     -1 * consume_number(&mut self.src).unwrap(),
                                 ));
+                            } else {
+                                let buf = String::from("-");
+                                return Some(Token::Symbol(
+                                    consume_symbol(&mut self.src, buf).unwrap(),
+                                ));
                             }
                         }
                         None => todo!(),
                     }
                 }
+                '"' => return Some(Token::Text(consume_text(&mut self.src).unwrap())),
+                ch if ch.is_ascii_graphic() => {
+                    let buf = String::new();
+                    return Some(Token::Symbol(consume_symbol(&mut self.src, buf).unwrap()));
+                }
                 _ => {
+                    // Gracefully ignore the rest
                     self.src.next();
-                    todo!();
                 }
             }
         }
@@ -155,5 +213,54 @@ mod tests {
         do_test_scanner("123", vec![Token::Number(123)]);
         do_test_scanner("0", vec![Token::Number(0)]);
         do_test_scanner("-123", vec![Token::Number(-123)]);
+        do_test_scanner("123 -123", vec![Token::Number(123), Token::Number(-123)]);
+    }
+
+    #[test]
+    fn test_scanner_string() {
+        do_test_scanner("\"\"", vec![Token::Text("".to_string())]);
+        do_test_scanner(
+            "\"Hallo Welt\"",
+            vec![Token::Text("Hallo Welt".to_string())],
+        );
+    }
+
+    #[test]
+    fn test_scanner_symbol() {
+        do_test_scanner("Hallo", vec![Token::Symbol("Hallo".to_string())]);
+        do_test_scanner("-sym", vec![Token::Symbol("-sym".to_string())]);
+        do_test_scanner(
+            "sym abc",
+            vec![
+                Token::Symbol("sym".to_string()),
+                Token::Symbol("abc".to_string()),
+            ],
+        );
+        do_test_scanner(
+            "sym\nabc",
+            vec![
+                Token::Symbol("sym".to_string()),
+                Token::Symbol("abc".to_string()),
+            ],
+        );
+    }
+
+    #[test]
+    fn test_scanner_composition() {
+        do_test_scanner(
+            "Hallo(abc \"Hallo\" \ndef)\n(),'",
+            vec![
+                Token::Symbol("Hallo".to_string()),
+                Token::LBrace,
+                Token::Symbol("abc".to_string()),
+                Token::Text("Hallo".to_string()),
+                Token::Symbol("def".to_string()),
+                Token::RBrace,
+                Token::LBrace,
+                Token::RBrace,
+                Token::Comma,
+                Token::Tick,
+            ],
+        );
     }
 }
