@@ -1,5 +1,6 @@
 use std::{cell::RefCell, rc::Rc};
 
+#[derive(Debug)]
 pub enum DataObject {
     Number(i64),
     Symbol(String),
@@ -7,6 +8,7 @@ pub enum DataObject {
     Nil,
 }
 
+#[derive(Clone, Debug)]
 pub struct Cons {
     car: Rc<RefCell<DataObject>>,
     cdr: Rc<RefCell<DataObject>>,
@@ -15,6 +17,13 @@ pub struct Cons {
 impl Cons {
     pub fn new(car: Rc<RefCell<DataObject>>, cdr: Rc<RefCell<DataObject>>) -> Cons {
         Cons { car, cdr }
+    }
+
+    pub fn nil() -> Cons {
+        Self::new(
+            Rc::new(RefCell::new(DataObject::Nil)),
+            Rc::new(RefCell::new(DataObject::Nil)),
+        )
     }
 
     pub fn car(&self) -> Rc<RefCell<DataObject>> {
