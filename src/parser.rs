@@ -43,8 +43,8 @@ where
     match token {
         Token::LBrace => {
             let cons = Cons::nil();
-            let c = parse_cons(cons, src);
-            Rc::new(RefCell::new(DataObject::Cons(c)))
+            let cons = parse_cons(cons, src);
+            Rc::new(RefCell::new(DataObject::Cons(cons)))
         }
         Token::RBrace => todo!(),
         Token::Tick => todo!(),
@@ -70,10 +70,10 @@ where
         Some(Token::Comma) => todo!(),
         Some(Token::Number(nr)) => {
             let new_cons = Cons::new(
-                Rc::new(RefCell::new(DataObject::Number(nr))),
+                Rc::new(RefCell::new(DataObject::Nil)), //Number(nr)
                 Rc::new(RefCell::new(DataObject::Nil)),
             );
-
+            *cons.car().borrow_mut() = DataObject::Number(nr);
             let new_cons = parse_cons(new_cons, src);
             let new_element = DataObject::Cons(new_cons);
             cons.cdr().replace(new_element);
@@ -104,15 +104,13 @@ mod tests {
         println!("{:?}", c);
         assert!(false);
 
-        // [RefCell {
-        //      value: Cons(Cons {
-        //          car: RefCell { value: Nil },
+        // [RefCell { value: Cons(Cons {
+        //      car: RefCell { value: Number(1) },
+        //      cdr: RefCell { value: Cons(Cons {
+        //          car: RefCell { value: Number(2) },
         //          cdr: RefCell { value: Cons(Cons {
-        //              car: RefCell { value: Number(1) },
-        //              cdr: RefCell { value: Cons(Cons {
-        //                  car: RefCell { value: Number(2) },
-        //                  cdr: RefCell { value: Nil } }) } }) }
-        //      })
-        // }]
+        //              car: RefCell { value: Nil },
+        //              cdr: RefCell { value: Nil } })
+        // } }) } }) }]
     }
 }
