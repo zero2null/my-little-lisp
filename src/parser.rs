@@ -1,4 +1,5 @@
 use std::cell::RefCell;
+use std::iter::Peekable;
 use std::rc::Rc;
 
 use crate::ast::{Cons, DataObject};
@@ -8,7 +9,7 @@ pub struct Parser<T>
 where
     T: Iterator<Item = Token>,
 {
-    src: T,
+    src: Peekable<T>,
 }
 
 impl<T> Parser<T>
@@ -16,7 +17,9 @@ where
     T: Iterator<Item = Token>,
 {
     pub fn new(src: T) -> Parser<T> {
-        Parser { src }
+        Parser {
+            src: src.peekable(),
+        }
     }
 }
 
@@ -27,7 +30,6 @@ where
     type Item = Rc<RefCell<DataObject>>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        println!("Iterator::next()");
         let next = self.src.next();
         match next {
             Some(next) => Some(parse_data_object(next, &mut self.src)),
@@ -36,53 +38,58 @@ where
     }
 }
 
-pub fn parse_data_object<T>(token: Token, src: &mut T) -> Rc<RefCell<DataObject>>
+pub fn parse_data_object<T>(token: Token, src: &mut Peekable<T>) -> Rc<RefCell<DataObject>>
 where
     T: Iterator<Item = Token>,
 {
     match token {
         Token::LBrace => {
             let cons = Cons::nil();
-            let cons = parse_cons(cons, src);
-            Rc::new(RefCell::new(DataObject::Cons(cons)))
+            parse_cons(cons, src)
         }
-        Token::RBrace => todo!(),
+        Token::RBrace => todo!(), // Error
         Token::Tick => todo!(),
         Token::Comma => todo!(),
-        Token::Number(_) => todo!(),
+        Token::Number(nr) => Rc::new(RefCell::new(DataObject::Number(nr))),
         Token::Text(_) => todo!(),
         Token::Symbol(_) => todo!(),
     }
 }
 
-fn parse_cons<T>(cons: Cons, src: &mut T) -> Cons
+fn parse_cons<T>(cons: Cons, src: &mut Peekable<T>) -> Rc<RefCell<DataObject>>
 where
     T: Iterator<Item = Token>,
 {
-    let next = src.next();
-    match next {
-        Some(Token::LBrace) => {
-            let cons = Cons::nil();
-            parse_cons(cons, src)
-        }
-        Some(Token::RBrace) => cons,
-        Some(Token::Tick) => todo!(),
-        Some(Token::Comma) => todo!(),
-        Some(Token::Number(nr)) => {
-            let new_cons = Cons::new(
-                Rc::new(RefCell::new(DataObject::Nil)), //Number(nr)
-                Rc::new(RefCell::new(DataObject::Nil)),
-            );
-            *cons.car().borrow_mut() = DataObject::Number(nr);
-            let new_cons = parse_cons(new_cons, src);
-            let new_element = DataObject::Cons(new_cons);
-            cons.cdr().replace(new_element);
-            cons
-        }
-        Some(Token::Text(_)) => todo!(),
-        Some(Token::Symbol(_)) => todo!(),
-        None => todo!(),
+    let mut next = src.peek();
+    let ret = Rc::new(RefCell::new(DataObject::Cons(cons)));
+    let mut next_cons = ret.clone();
+
+    loop {
+        if let Some(token) = next {
+            match token {
+                Token::RBrace => {
+                    src.next();
+                    break; // return ret;
+                }
+                _ => {
+                    let data_object = parse_data_object(src.next().unwrap(), src);
+                    next_cons.borrow_mut().set_car(data_object);
+                    let new_cons = Cons::nil();
+                    next_cons
+                        .borrow_mut()
+                        .cdr()
+                        .replace(DataObject::Cons(new_cons));
+                    let temp = next_cons.borrow().cdr().clone();
+                    next_cons = temp;
+                }
+            };
+        } else {
+            break; // return ret;
+        };
+
+        next = src.peek();
     }
+    return ret;
 }
 
 #[cfg(test)]
@@ -93,6 +100,9 @@ mod tests {
     fn test_parse() {
         let token = vec![
             Token::LBrace,
+            Token::LBrace,
+            Token::Number(1),
+            Token::RBrace,
             Token::Number(1),
             Token::Number(2),
             Token::RBrace,
@@ -112,5 +122,36 @@ mod tests {
         //              car: RefCell { value: Nil },
         //              cdr: RefCell { value: Nil } })
         // } }) } }) }]
+        //
+        //
+        // Iterator::next()
+        // parse_data_object: LBrace
+        // parse_cons: Number
+        // parse_cons: Number
+        // Iterator::next()
+        //
+        // [RefCell { value:
+        //      Cons(Cons {
+        //          car: RefCell { value:
+        //              Cons(Cons {
+        //                  car: RefCell { value: Number(1) },
+        //                  cdr: RefCell { value:
+        //                      Cons(Cons {
+        //                          car: RefCell { value: Nil },
+        //                          cdr: RefCell { value: Nil }
+        //                      })
+        //                  }
+        //              })
+        //          },
+        //          cdr: RefCell { value:
+        //              Cons(Cons {
+        //                  car: RefCell { value: Number(1) },
+        //                  cdr: RefCell { value:
+        //                      Cons(Cons {
+        //                          car: RefCell { value: Number(2) },
+        //                          cdr: RefCell { value:
+        //                              Cons(Cons {
+        //                                  car: RefCell { value: Nil },
+        //                                      cdr: RefCell { value: Nil } }) } }) } }) } }) }]
     }
 }

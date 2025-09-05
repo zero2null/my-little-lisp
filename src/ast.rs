@@ -3,9 +3,52 @@ use std::{cell::RefCell, rc::Rc};
 #[derive(Debug)]
 pub enum DataObject {
     Number(i64),
+    Text(String),
     Symbol(String),
     Cons(Cons),
     Nil,
+}
+
+impl DataObject {
+    pub fn car(&self) -> Rc<RefCell<DataObject>> {
+        match self {
+            DataObject::Number(_) => todo!(),
+            DataObject::Text(_) => todo!(),
+            DataObject::Symbol(_) => todo!(),
+            DataObject::Cons(cons) => cons.car(),
+            DataObject::Nil => todo!(),
+        }
+    }
+
+    pub fn set_car(&mut self, car: Rc<RefCell<DataObject>>) {
+        match self {
+            DataObject::Number(_) => todo!(),
+            DataObject::Text(_) => todo!(),
+            DataObject::Symbol(_) => todo!(),
+            DataObject::Cons(cons) => cons.set_car(car),
+            DataObject::Nil => todo!(),
+        }
+    }
+
+    pub fn cdr(&self) -> Rc<RefCell<DataObject>> {
+        match self {
+            DataObject::Number(_) => todo!(),
+            DataObject::Text(_) => todo!(),
+            DataObject::Symbol(_) => todo!(),
+            DataObject::Cons(cons) => cons.cdr(),
+            DataObject::Nil => todo!(),
+        }
+    }
+
+    pub fn set_cdr(&mut self, cdr: Rc<RefCell<DataObject>>) {
+        match self {
+            DataObject::Number(_) => todo!(),
+            DataObject::Text(_) => todo!(),
+            DataObject::Symbol(_) => todo!(),
+            DataObject::Cons(cons) => cons.set_cdr(cdr),
+            DataObject::Nil => todo!(),
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -30,8 +73,16 @@ impl Cons {
         self.car.clone()
     }
 
+    pub fn set_car(&mut self, car: Rc<RefCell<DataObject>>) {
+        self.car = car;
+    }
+
     pub fn cdr(&self) -> Rc<RefCell<DataObject>> {
         self.cdr.clone()
+    }
+
+    pub fn set_cdr(&mut self, cdr: Rc<RefCell<DataObject>>) {
+        self.cdr = cdr;
     }
 }
 
@@ -51,29 +102,21 @@ mod tests {
 
         match &*cons1.car().borrow() {
             DataObject::Number(nr) => assert_eq!(*nr, 1),
-            DataObject::Symbol(_) => assert!(false),
-            DataObject::Cons(_) => assert!(false),
-            DataObject::Nil => assert!(false),
+            _ => assert!(false),
         }
 
         match &*cons1.cdr().borrow() {
-            DataObject::Number(_) => assert!(false),
-            DataObject::Symbol(_) => assert!(false),
             DataObject::Cons(cons) => {
                 match &*cons.car().borrow() {
                     DataObject::Number(nr) => assert_eq!(*nr, 2),
-                    DataObject::Symbol(_) => assert!(false),
-                    DataObject::Cons(_) => assert!(false),
-                    DataObject::Nil => assert!(false),
+                    _ => assert!(false),
                 };
                 match &*cons.cdr().borrow() {
-                    DataObject::Number(_) => assert!(false),
-                    DataObject::Symbol(_) => assert!(false),
-                    DataObject::Cons(_) => assert!(false),
                     DataObject::Nil => assert!(true),
+                    _ => assert!(false),
                 }
             }
-            DataObject::Nil => assert!(false),
+            _ => assert!(false),
         }
     }
 }
