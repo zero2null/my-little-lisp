@@ -1,5 +1,7 @@
 use std::{cell::RefCell, rc::Rc};
 
+use crate::Error;
+
 #[derive(Debug)]
 pub enum DataObject {
     Number(i64),
@@ -49,6 +51,19 @@ impl DataObject {
             DataObject::Nil => todo!(),
         }
     }
+
+    pub fn visit<T>(&self, visitor: &mut T)
+    where
+        T: AstVisitor,
+    {
+        match self {
+            DataObject::Number(nr) => visitor.visit_number(*nr),
+            DataObject::Text(text) => visitor.visit_text(text),
+            DataObject::Symbol(sym) => visitor.visit_symbol(sym),
+            DataObject::Cons(cons) => visitor.visit_cons(cons),
+            DataObject::Nil => visitor.visit_nil(),
+        };
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -84,6 +99,25 @@ impl Cons {
     pub fn set_cdr(&mut self, cdr: Rc<RefCell<DataObject>>) {
         self.cdr = cdr;
     }
+
+    pub fn is_nil(&self) -> bool {
+        matches!(*self.car.borrow(), DataObject::Nil)
+            && matches!(*self.cdr.borrow(), DataObject::Nil)
+    }
+}
+
+pub trait AstVisitor {
+    // Number(i64),
+    // Text(String),
+    // Symbol(String),
+    // Cons(Cons),
+    // Nil,
+
+    fn visit_number(&mut self, nr: i64) -> Result<(), Error>;
+    fn visit_text(&mut self, text: &str) -> Result<(), Error>;
+    fn visit_symbol(&mut self, sym: &str) -> Result<(), Error>;
+    fn visit_cons(&mut self, cons: &Cons) -> Result<(), Error>;
+    fn visit_nil(&mut self) -> Result<(), Error>;
 }
 
 #[cfg(test)]
