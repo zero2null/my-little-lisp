@@ -1,4 +1,7 @@
-use std::{cell::RefCell, rc::Rc};
+use std::{
+    cell::{Ref, RefCell, RefMut},
+    rc::Rc,
+};
 
 use crate::Error;
 
@@ -12,7 +15,7 @@ pub enum DataObject {
 }
 
 impl DataObject {
-    pub fn car(&self) -> Rc<RefCell<DataObject>> {
+    pub fn car(&self) -> Container {
         match self {
             DataObject::Number(_) => todo!(),
             DataObject::Text(_) => todo!(),
@@ -22,7 +25,7 @@ impl DataObject {
         }
     }
 
-    pub fn set_car(&mut self, car: Rc<RefCell<DataObject>>) {
+    pub fn set_car(&mut self, car: Container) {
         match self {
             DataObject::Number(_) => todo!(),
             DataObject::Text(_) => todo!(),
@@ -32,7 +35,7 @@ impl DataObject {
         }
     }
 
-    pub fn cdr(&self) -> Rc<RefCell<DataObject>> {
+    pub fn cdr(&self) -> Container {
         match self {
             DataObject::Number(_) => todo!(),
             DataObject::Text(_) => todo!(),
@@ -42,7 +45,7 @@ impl DataObject {
         }
     }
 
-    pub fn set_cdr(&mut self, cdr: Rc<RefCell<DataObject>>) {
+    pub fn set_cdr(&mut self, cdr: Container) {
         match self {
             DataObject::Number(_) => todo!(),
             DataObject::Text(_) => todo!(),
@@ -52,7 +55,7 @@ impl DataObject {
         }
     }
 
-    pub fn visit<T>(&self, visitor: &mut T)
+    pub fn visit<T>(&self, visitor: &mut T) -> Result<(), Error>
     where
         T: AstVisitor,
     {
@@ -62,41 +65,85 @@ impl DataObject {
             DataObject::Symbol(sym) => visitor.visit_symbol(sym),
             DataObject::Cons(cons) => visitor.visit_cons(cons),
             DataObject::Nil => visitor.visit_nil(),
-        };
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Container(Rc<RefCell<DataObject>>);
+
+impl Container {
+    pub fn new(value: DataObject) -> Container {
+        Container(Rc::new(RefCell::new(value)))
+    }
+
+    pub fn borrow(&self) -> Ref<DataObject> {
+        self.0.borrow()
+    }
+
+    pub fn borrow_mut(&self) -> RefMut<DataObject> {
+        self.0.borrow_mut()
+    }
+
+    pub fn replace(&self, value: DataObject) -> DataObject {
+        self.0.replace(value)
+    }
+
+    pub fn car(&self) -> Container {
+        self.0.borrow().car()
+    }
+
+    pub fn set_car(&mut self, car: Container) {
+        self.0.borrow_mut().set_car(car);
+    }
+
+    pub fn cdr(&self) -> Container {
+        self.0.borrow().cdr()
+    }
+
+    pub fn set_cdr(&mut self, cdr: Container) {
+        self.0.borrow_mut().set_cdr(cdr);
+    }
+
+    pub fn visit<T>(&self, visitor: &mut T) -> Result<(), Error>
+    where
+        T: AstVisitor,
+    {
+        self.0.borrow().visit(visitor)
     }
 }
 
 #[derive(Clone, Debug)]
 pub struct Cons {
-    car: Rc<RefCell<DataObject>>,
-    cdr: Rc<RefCell<DataObject>>,
+    car: Container,
+    cdr: Container,
 }
 
 impl Cons {
-    pub fn new(car: Rc<RefCell<DataObject>>, cdr: Rc<RefCell<DataObject>>) -> Cons {
+    pub fn new(car: Container, cdr: Container) -> Cons {
         Cons { car, cdr }
     }
 
     pub fn nil() -> Cons {
         Self::new(
-            Rc::new(RefCell::new(DataObject::Nil)),
-            Rc::new(RefCell::new(DataObject::Nil)),
+            Container::new(DataObject::Nil),
+            Container::new(DataObject::Nil),
         )
     }
 
-    pub fn car(&self) -> Rc<RefCell<DataObject>> {
+    pub fn car(&self) -> Container {
         self.car.clone()
     }
 
-    pub fn set_car(&mut self, car: Rc<RefCell<DataObject>>) {
+    pub fn set_car(&mut self, car: Container) {
         self.car = car;
     }
 
-    pub fn cdr(&self) -> Rc<RefCell<DataObject>> {
+    pub fn cdr(&self) -> Container {
         self.cdr.clone()
     }
 
-    pub fn set_cdr(&mut self, cdr: Rc<RefCell<DataObject>>) {
+    pub fn set_cdr(&mut self, cdr: Container) {
         self.cdr = cdr;
     }
 
@@ -127,11 +174,11 @@ mod tests {
     #[test]
     fn test_cons() {
         let cons1 = Cons::new(
-            Rc::new(RefCell::new(DataObject::Number(1))),
-            Rc::new(RefCell::new(DataObject::Cons(Cons::new(
-                Rc::new(RefCell::new(DataObject::Number(2))),
-                Rc::new(RefCell::new(DataObject::Nil)),
-            )))),
+            Container::new(DataObject::Number(1)),
+            Container::new(DataObject::Cons(Cons::new(
+                Container::new(DataObject::Number(2)),
+                Container::new(DataObject::Nil),
+            ))),
         );
 
         match &*cons1.car().borrow() {

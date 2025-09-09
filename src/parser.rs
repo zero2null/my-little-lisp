@@ -1,8 +1,6 @@
-use std::cell::RefCell;
 use std::iter::Peekable;
-use std::rc::Rc;
 
-use crate::ast::{Cons, DataObject};
+use crate::ast::{Cons, Container, DataObject};
 use crate::scanner::Token;
 
 pub struct Parser<T>
@@ -27,7 +25,7 @@ impl<T> Iterator for Parser<T>
 where
     T: Iterator<Item = Token>,
 {
-    type Item = Rc<RefCell<DataObject>>;
+    type Item = Container;
 
     fn next(&mut self) -> Option<Self::Item> {
         let next = self.src.next();
@@ -38,7 +36,7 @@ where
     }
 }
 
-pub fn parse_data_object<T>(token: Token, src: &mut Peekable<T>) -> Rc<RefCell<DataObject>>
+pub fn parse_data_object<T>(token: Token, src: &mut Peekable<T>) -> Container
 where
     T: Iterator<Item = Token>,
 {
@@ -50,18 +48,18 @@ where
         Token::RBrace => todo!(), // Error
         Token::Tick => todo!(),
         Token::Comma => todo!(),
-        Token::Number(nr) => Rc::new(RefCell::new(DataObject::Number(nr))),
+        Token::Number(nr) => Container::new(DataObject::Number(nr)),
         Token::Text(_) => todo!(),
         Token::Symbol(_) => todo!(),
     }
 }
 
-fn parse_cons<T>(cons: Cons, src: &mut Peekable<T>) -> Rc<RefCell<DataObject>>
+fn parse_cons<T>(cons: Cons, src: &mut Peekable<T>) -> Container
 where
     T: Iterator<Item = Token>,
 {
     let mut next = src.peek();
-    let ret = Rc::new(RefCell::new(DataObject::Cons(cons)));
+    let ret = Container::new(DataObject::Cons(cons));
     let mut next_cons = ret.clone();
 
     loop {
@@ -110,26 +108,32 @@ mod tests {
 
         let parser = Parser::new(token.into_iter());
 
-        let c: Vec<Rc<RefCell<DataObject>>> = parser.collect();
+        let c: Vec<Container> = parser.collect();
         println!("{:?}", c);
-        assert!(false);
+        // assert!(false);
 
-        // [RefCell { value: Cons(Cons {
-        //      car: RefCell { value: Number(1) },
-        //      cdr: RefCell { value: Cons(Cons {
-        //          car: RefCell { value: Number(2) },
-        //          cdr: RefCell { value: Cons(Cons {
-        //              car: RefCell { value: Nil },
-        //              cdr: RefCell { value: Nil } })
-        // } }) } }) }]
-        //
-        //
-        // Iterator::next()
-        // parse_data_object: LBrace
-        // parse_cons: Number
-        // parse_cons: Number
-        // Iterator::next()
-        //
+        assert_eq!(c.len(), 1);
+        assert!(matches!(*c[0].car().borrow(), DataObject::Cons(_)));
+        assert!(matches!(
+            *c[0].car().borrow().car().borrow(),
+            DataObject::Number(1)
+        ));
+
+        assert!(matches!(
+            *c[0].cdr().borrow().car().borrow(),
+            DataObject::Number(1)
+        ));
+
+        assert!(matches!(
+            *c[0].cdr().borrow().cdr().borrow().car().borrow(),
+            DataObject::Number(2)
+        ));
+
+        assert!(matches!(
+            *c[0].cdr().borrow().cdr().borrow().cdr().borrow(),
+            DataObject::Cons(_)
+        ));
+
         // [RefCell { value:
         //      Cons(Cons {
         //          car: RefCell { value:

@@ -4,6 +4,7 @@ pub mod parser;
 pub mod scanner;
 pub mod serializer;
 
+#[derive(Debug)]
 pub enum Error {
     Io(std::io::Error),
 }

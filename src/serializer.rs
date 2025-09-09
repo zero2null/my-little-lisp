@@ -50,12 +50,12 @@ where
         } else {
             self.writer.write_all("(".as_bytes())?;
             let car = cons.car();
-            car.borrow_mut().visit(self);
+            car.visit(self)?;
 
             self.writer.write_all(" ".as_bytes())?;
 
             let cdr = cons.cdr();
-            cdr.borrow_mut().visit(self);
+            cdr.visit(self)?;
 
             self.writer.write_all(")".as_bytes())?;
         }
@@ -69,26 +69,22 @@ where
 
 #[cfg(test)]
 mod tests {
-    use std::{cell::RefCell, rc::Rc};
-
     use super::*;
 
     #[test]
     fn stest_serializer() {
         let ast = DataObject::Cons(Cons::new(
-            Rc::new(RefCell::new(DataObject::Number(1))),
-            Rc::new(RefCell::new(DataObject::Cons(Cons::new(
-                Rc::new(RefCell::new(DataObject::Number(2))),
-                Rc::new(RefCell::new(DataObject::Nil)),
-            )))),
+            Container::new(DataObject::Number(1)),
+            Container::new(DataObject::Cons(Cons::new(
+                Container::new(DataObject::Number(2)),
+                Container::new(DataObject::Nil),
+            ))),
         ));
         let buf: Vec<u8> = Vec::new();
         let mut dut = LispSerializer::new(buf);
-        ast.visit(&mut dut);
-        // println!("{:?}", dut.get_writer());
+        ast.visit(&mut dut).unwrap();
         let buf = dut.get_writer();
         let ascii = String::from_utf8_lossy(&buf);
-        println!("{}", ascii);
-        assert!(false);
+        assert_eq!(ascii, "(1 (2 ()))")
     }
 }
