@@ -7,18 +7,36 @@ where
     T: Write,
 {
     writer: T,
+    compact: bool,
 }
 
 impl<T> LispSerializer<T>
 where
     T: Write,
 {
-    pub fn new(writer: T) -> LispSerializer<T> {
-        Self { writer }
+    pub fn new(writer: T, compact: bool) -> LispSerializer<T> {
+        Self { writer, compact }
     }
 
     pub fn get_writer(self) -> T {
         self.writer
+    }
+
+    fn cons_visitor_inner(&mut self, cons: Container) -> Result<(), Error> {
+        match *cons.borrow() {
+            DataObject::Cons(_) => {
+                let car = cons.car();
+                car.visit(self)?;
+
+                if !cons.cdr().is_nil() {
+                    self.writer.write_all(" ".as_bytes())?;
+                    self.cons_visitor_inner(cons.cdr())
+                } else {
+                    Ok(())
+                }
+            }
+            _ => cons.visit(self),
+        }
     }
 }
 
@@ -52,10 +70,16 @@ where
             let car = cons.car();
             car.visit(self)?;
 
-            self.writer.write_all(" ".as_bytes())?;
-
-            let cdr = cons.cdr();
-            cdr.visit(self)?;
+            if self.compact {
+                if !cons.cdr().is_nil() {
+                    self.writer.write_all(" ".as_bytes())?;
+                    self.cons_visitor_inner(cons.cdr())?;
+                }
+            } else {
+                self.writer.write_all(" ".as_bytes())?;
+                let cdr = cons.cdr();
+                cdr.visit(self)?;
+            }
 
             self.writer.write_all(")".as_bytes())?;
         }
@@ -81,10 +105,30 @@ mod tests {
             ))),
         ));
         let buf: Vec<u8> = Vec::new();
-        let mut dut = LispSerializer::new(buf);
+        let mut dut = LispSerializer::new(buf, false);
         ast.visit(&mut dut).unwrap();
         let buf = dut.get_writer();
         let ascii = String::from_utf8_lossy(&buf);
         assert_eq!(ascii, "(1 (2 ()))")
+    }
+
+    #[test]
+    fn stest_serializer_compressed() {
+        let ast = DataObject::Cons(Cons::new(
+            Container::new(DataObject::Number(1)),
+            Container::new(DataObject::Cons(Cons::new(
+                Container::new(DataObject::Cons(Cons::new(
+                    Container::new(DataObject::Number(10)),
+                    Container::new(DataObject::Nil),
+                ))),
+                Container::new(DataObject::Nil),
+            ))),
+        ));
+        let buf: Vec<u8> = Vec::new();
+        let mut dut = LispSerializer::new(buf, true);
+        ast.visit(&mut dut).unwrap();
+        let buf = dut.get_writer();
+        let ascii = String::from_utf8_lossy(&buf);
+        assert_eq!(ascii, "(1 (10))")
     }
 }

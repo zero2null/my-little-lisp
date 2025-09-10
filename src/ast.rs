@@ -55,6 +55,10 @@ impl DataObject {
         }
     }
 
+    pub fn is_nil(&self) -> bool {
+        matches!(self, DataObject::Nil)
+    }
+
     pub fn visit<T>(&self, visitor: &mut T) -> Result<(), Error>
     where
         T: AstVisitor,
@@ -90,26 +94,37 @@ impl Container {
     }
 
     pub fn car(&self) -> Container {
-        self.0.borrow().car()
+        self.borrow().car()
     }
 
     pub fn set_car(&mut self, car: Container) {
-        self.0.borrow_mut().set_car(car);
+        self.borrow_mut().set_car(car);
     }
 
     pub fn cdr(&self) -> Container {
-        self.0.borrow().cdr()
+        self.borrow().cdr()
     }
 
     pub fn set_cdr(&mut self, cdr: Container) {
-        self.0.borrow_mut().set_cdr(cdr);
+        self.borrow_mut().set_cdr(cdr);
     }
 
     pub fn visit<T>(&self, visitor: &mut T) -> Result<(), Error>
     where
         T: AstVisitor,
     {
-        self.0.borrow().visit(visitor)
+        self.borrow().visit(visitor)
+    }
+
+    pub fn is_nil(&self) -> bool {
+        let a = self.borrow();
+        match std::ops::Deref::deref(&a) {
+            DataObject::Number(_) => false,
+            DataObject::Text(_) => false,
+            DataObject::Symbol(_) => false,
+            DataObject::Cons(c) => c.is_nil(),
+            DataObject::Nil => true,
+        }
     }
 }
 
@@ -148,18 +163,11 @@ impl Cons {
     }
 
     pub fn is_nil(&self) -> bool {
-        matches!(*self.car.borrow(), DataObject::Nil)
-            && matches!(*self.cdr.borrow(), DataObject::Nil)
+        self.car.borrow().is_nil() && self.cdr.borrow().is_nil()
     }
 }
 
 pub trait AstVisitor {
-    // Number(i64),
-    // Text(String),
-    // Symbol(String),
-    // Cons(Cons),
-    // Nil,
-
     fn visit_number(&mut self, nr: i64) -> Result<(), Error>;
     fn visit_text(&mut self, text: &str) -> Result<(), Error>;
     fn visit_symbol(&mut self, sym: &str) -> Result<(), Error>;
@@ -199,5 +207,27 @@ mod tests {
             }
             _ => assert!(false),
         }
+    }
+
+    #[test]
+    fn test_cons_is_nill() {
+        let dut = Cons::new(
+            Container::new(DataObject::Nil),
+            Container::new(DataObject::Nil),
+        );
+
+        assert_eq!(dut.is_nil(), true)
+    }
+
+    #[test]
+    fn test_container_is_nil() {
+        let dut = Container::new(DataObject::Nil);
+        assert!(dut.is_nil());
+
+        let dut = Container::new(DataObject::Number(1));
+        assert!(!dut.is_nil());
+
+        let dut = Container::new(DataObject::Cons(Cons::nil()));
+        assert!(dut.is_nil());
     }
 }
