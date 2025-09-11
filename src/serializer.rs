@@ -93,17 +93,13 @@ where
 
 #[cfg(test)]
 mod tests {
+    use crate::functions::{cons, nil, number};
+
     use super::*;
 
     #[test]
     fn stest_serializer() {
-        let ast = DataObject::Cons(Cons::new(
-            Container::new(DataObject::Number(1)),
-            Container::new(DataObject::Cons(Cons::new(
-                Container::new(DataObject::Number(2)),
-                Container::new(DataObject::Nil),
-            ))),
-        ));
+        let ast = cons(number(1), cons(number(2), nil()));
         let buf: Vec<u8> = Vec::new();
         let mut dut = LispSerializer::new(buf, false);
         ast.visit(&mut dut).unwrap();
@@ -114,16 +110,7 @@ mod tests {
 
     #[test]
     fn stest_serializer_compressed() {
-        let ast = DataObject::Cons(Cons::new(
-            Container::new(DataObject::Number(1)),
-            Container::new(DataObject::Cons(Cons::new(
-                Container::new(DataObject::Cons(Cons::new(
-                    Container::new(DataObject::Number(10)),
-                    Container::new(DataObject::Nil),
-                ))),
-                Container::new(DataObject::Nil),
-            ))),
-        ));
+        let ast = cons(number(1), cons(cons(number(10), nil()), nil()));
         let buf: Vec<u8> = Vec::new();
         let mut dut = LispSerializer::new(buf, true);
         ast.visit(&mut dut).unwrap();
