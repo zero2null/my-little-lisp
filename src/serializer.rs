@@ -93,7 +93,7 @@ where
 
 #[cfg(test)]
 mod tests {
-    use crate::functions::{cons, nil, number, symbol, text};
+    use crate::ast::{cons, nil, number, symbol, text};
 
     use super::*;
 

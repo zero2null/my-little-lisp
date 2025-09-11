@@ -1,7 +1,6 @@
 use std::iter::Peekable;
 
-use crate::ast::{Cons, Container, DataObject};
-use crate::functions::{number, symbol, text};
+use crate::ast::{Cons, Container, DataObject, number, symbol, text};
 use crate::scanner::Token;
 
 pub struct Parser<T>
