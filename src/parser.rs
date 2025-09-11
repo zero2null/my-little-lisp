@@ -1,6 +1,7 @@
 use std::iter::Peekable;
 
 use crate::ast::{Cons, Container, DataObject};
+use crate::functions::{number, symbol, text};
 use crate::scanner::Token;
 
 pub struct Parser<T>
@@ -45,12 +46,12 @@ where
             let cons = Cons::nil();
             parse_cons(cons, src)
         }
-        Token::RBrace => todo!(), // Error
+        Token::RBrace => panic!("Better error handling needed :-O"),
         Token::Tick => todo!(),
         Token::Comma => todo!(),
-        Token::Number(nr) => Container::new(DataObject::Number(nr)),
-        Token::Text(_) => todo!(),
-        Token::Symbol(_) => todo!(),
+        Token::Number(nr) => number(nr),
+        Token::Text(txt) => text(txt),
+        Token::Symbol(sym) => symbol(sym),
     }
 }
 
@@ -98,6 +99,8 @@ mod tests {
     fn test_parse() {
         let token = vec![
             Token::LBrace,
+            Token::Symbol("sym".to_string()),
+            Token::Text("txt".to_string()),
             Token::LBrace,
             Token::Number(1),
             Token::RBrace,
@@ -110,52 +113,45 @@ mod tests {
 
         let c: Vec<Container> = parser.collect();
         println!("{:?}", c);
-        // assert!(false);
 
         assert_eq!(c.len(), 1);
-        assert!(matches!(*c[0].car().borrow(), DataObject::Cons(_)));
-        assert!(matches!(
-            *c[0].car().borrow().car().borrow(),
-            DataObject::Number(1)
-        ));
+
+        assert!(matches!(*c[0].car().borrow(), DataObject::Symbol(_)));
 
         assert!(matches!(
             *c[0].cdr().borrow().car().borrow(),
+            DataObject::Text(_)
+        ));
+
+        assert!(matches!(
+            *c[0].cdr().borrow().cdr().cdr().car().borrow(),
             DataObject::Number(1)
         ));
 
         assert!(matches!(
-            *c[0].cdr().borrow().cdr().borrow().car().borrow(),
+            *c[0]
+                .cdr()
+                .borrow()
+                .cdr()
+                .cdr()
+                .cdr()
+                .borrow()
+                .car()
+                .borrow(),
             DataObject::Number(2)
         ));
 
         assert!(matches!(
-            *c[0].cdr().borrow().cdr().borrow().cdr().borrow(),
+            *c[0]
+                .cdr()
+                .borrow()
+                .cdr()
+                .cdr()
+                .cdr()
+                .borrow()
+                .cdr()
+                .borrow(),
             DataObject::Cons(_)
         ));
-
-        // [RefCell { value:
-        //      Cons(Cons {
-        //          car: RefCell { value:
-        //              Cons(Cons {
-        //                  car: RefCell { value: Number(1) },
-        //                  cdr: RefCell { value:
-        //                      Cons(Cons {
-        //                          car: RefCell { value: Nil },
-        //                          cdr: RefCell { value: Nil }
-        //                      })
-        //                  }
-        //              })
-        //          },
-        //          cdr: RefCell { value:
-        //              Cons(Cons {
-        //                  car: RefCell { value: Number(1) },
-        //                  cdr: RefCell { value:
-        //                      Cons(Cons {
-        //                          car: RefCell { value: Number(2) },
-        //                          cdr: RefCell { value:
-        //                              Cons(Cons {
-        //                                  car: RefCell { value: Nil },
-        //                                      cdr: RefCell { value: Nil } }) } }) } }) } }) }]
     }
 }

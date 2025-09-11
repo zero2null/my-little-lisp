@@ -52,7 +52,7 @@ where
 
     fn visit_text(&mut self, text: &str) -> Result<(), Error> {
         self.writer
-            .write_fmt(format_args!("{}", &text))
+            .write_fmt(format_args!("\"{}\"", &text))
             .map_err(|e| e.into())
     }
 
@@ -93,29 +93,47 @@ where
 
 #[cfg(test)]
 mod tests {
-    use crate::functions::{cons, nil, number};
+    use crate::functions::{cons, nil, number, symbol, text};
 
     use super::*;
 
     #[test]
     fn stest_serializer() {
-        let ast = cons(number(1), cons(number(2), nil()));
+        let ast = cons(
+            number(1),
+            cons(
+                number(2),
+                cons(
+                    text("hi".to_string()),
+                    cons(symbol("sym".to_string()), nil()),
+                ),
+            ),
+        );
         let buf: Vec<u8> = Vec::new();
         let mut dut = LispSerializer::new(buf, false);
         ast.visit(&mut dut).unwrap();
         let buf = dut.get_writer();
         let ascii = String::from_utf8_lossy(&buf);
-        assert_eq!(ascii, "(1 (2 ()))")
+        assert_eq!(ascii, "(1 (2 (\"hi\" (sym ()))))")
     }
 
     #[test]
     fn stest_serializer_compressed() {
-        let ast = cons(number(1), cons(cons(number(10), nil()), nil()));
+        let ast = cons(
+            number(1),
+            cons(
+                cons(number(10), nil()),
+                cons(
+                    text("hi".to_string()),
+                    cons(symbol("sym".to_string()), nil()),
+                ),
+            ),
+        );
         let buf: Vec<u8> = Vec::new();
         let mut dut = LispSerializer::new(buf, true);
         ast.visit(&mut dut).unwrap();
         let buf = dut.get_writer();
         let ascii = String::from_utf8_lossy(&buf);
-        assert_eq!(ascii, "(1 (10))")
+        assert_eq!(ascii, "(1 (10) \"hi\" sym)")
     }
 }
