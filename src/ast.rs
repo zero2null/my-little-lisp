@@ -5,7 +5,7 @@ use std::{
 
 use crate::Error;
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub enum DataObject {
     Number(i64),
     Text(String),
@@ -73,7 +73,46 @@ impl DataObject {
     }
 }
 
-#[derive(Debug, Clone)]
+pub struct ContainerIter {
+    nxt: Option<Container>,
+}
+
+impl ContainerIter {
+    pub fn new(container: Container) -> Self {
+        ContainerIter {
+            nxt: Some(container),
+        }
+    }
+}
+
+impl Iterator for ContainerIter {
+    type Item = Container;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        match self.nxt.clone() {
+            Some(nxt) => {
+                let a = nxt.borrow();
+                match std::ops::Deref::deref(&a) {
+                    DataObject::Cons(cons) => {
+                        self.nxt = Some(cons.cdr());
+                        Some(cons.car())
+                    }
+                    DataObject::Nil => {
+                        self.nxt = None;
+                        None
+                    }
+                    _ => {
+                        self.nxt = None;
+                        Some(nxt.clone())
+                    }
+                }
+            }
+            None => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct Container(Rc<RefCell<DataObject>>);
 
 impl Container {
@@ -128,7 +167,7 @@ impl Container {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Cons {
     car: Container,
     cdr: Container,
@@ -249,5 +288,15 @@ mod tests {
 
         let dut = Container::new(DataObject::Cons(Cons::nil()));
         assert!(dut.is_nil());
+    }
+
+    #[test]
+    fn test_container_iter() {
+        let data = cons(number(1), cons(nil(), cons(number(3), nil())));
+        let dut = ContainerIter::new(data);
+        let result: Vec<Container> = dut.collect();
+        let expected = vec![number(1), nil(), number(3)];
+        assert_eq!(result.len(), 3);
+        assert_eq!(result, expected)
     }
 }
