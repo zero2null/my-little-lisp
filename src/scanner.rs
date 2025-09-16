@@ -98,7 +98,6 @@ where
                 return Ok(buf);
             }
             Some(ch) if ch.is_ascii_graphic() => {
-                println!("ch {}", ch);
                 buf.push(iter.next().unwrap());
             }
             Some(_) | None => {

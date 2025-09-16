@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use crate::ast::{self, AstVisitor, Container, ContainerIter, DataObject, nil, number, text};
 
+#[derive(Debug)]
 pub struct LispError {}
 
 pub struct LispInterpreter {
@@ -23,16 +24,45 @@ impl LispInterpreter {
     }
 }
 
+fn eval_s_exp(param: Container) -> Result<Container, LispError> {
+    // Big TODO here !!!
+    // Use the existing interpreter instance.... How to pass this here?
+    let mut interp = LispInterpreter::new();
+    param.visit(&mut interp).unwrap();
+    return Ok(interp.result.unwrap());
+}
+
 fn global_op_plus(param: Container) -> Result<Container, LispError> {
-    let nr = ContainerIter::new(param).fold(0, |acc, item| match *item.borrow() {
-        DataObject::Number(nr) => acc + nr,
+    let result = ContainerIter::new(param).fold(number(0), |mut acc, item| match *item.borrow() {
+        DataObject::Number(_) => {
+            plus(&mut acc, &item).unwrap(); // TODO
+            acc
+        }
+        DataObject::Cons(_) => {
+            let val = eval_s_exp(item.clone()).unwrap();
+            plus(&mut acc, &val).unwrap(); // TODO
+            acc
+        }
         _ => {
-            println!("{:?}", item);
-            todo!()
-            // Argument type not supported for function +
+            todo!();
         }
     });
-    Ok(number(nr))
+    return Ok(result);
+}
+
+pub fn plus(acc: &mut Container, other: &Container) -> Result<(), LispError> {
+    let mut a = acc.borrow_mut();
+    match std::ops::DerefMut::deref_mut(&mut a) {
+        DataObject::Number(acc_nr) => match *other.borrow() {
+            DataObject::Number(other_nr) => {
+                // *a = DataObject::Number(*acc_nr + other_nr);
+                *acc_nr = *acc_nr + other_nr;
+                Ok(())
+            }
+            _ => Err(LispError {}),
+        },
+        _ => Err(LispError {}),
+    }
 }
 
 impl AstVisitor for LispInterpreter {
@@ -61,7 +91,10 @@ impl AstVisitor for LispInterpreter {
                     None => todo!(), // Not found error
                 }
             }
-            _ => todo!(),
+            _ => {
+                println!("Err: {:?}", a);
+                todo!()
+            }
         }
         .map(|r| {
             self.result = Some(r);
@@ -117,7 +150,24 @@ mod tests {
         ast.visit(&mut dut).unwrap();
         assert!(dut.result.is_some());
         let result = dut.result.unwrap();
-        println!("{:?}", result);
         assert!(matches!(*result.borrow(), DataObject::Number(3)))
+    }
+
+    #[test]
+    fn test_plus() {
+        let mut a = number(10);
+        let b = number(20);
+        let result = plus(&mut a, &b);
+        assert!(result.is_ok());
+        assert_eq!(a, number(30));
+    }
+
+    #[test]
+    fn test_plus_err() {
+        let mut a = number(10);
+        let b = nil();
+        let result = plus(&mut a, &b);
+        assert!(result.is_err());
+        assert_eq!(a, number(10));
     }
 }
