@@ -1,6 +1,6 @@
 use std::iter::Peekable;
 
-use crate::ast::{Cons, Container, DataObject, number, symbol, text};
+use crate::ast::{Cons, Container, DataObject, nil, number, symbol, text};
 use crate::scanner::Token;
 
 pub struct Parser<T>
@@ -42,7 +42,7 @@ where
 {
     match token {
         Token::LBrace => {
-            let cons = Cons::nil();
+            let cons = nil();
             parse_cons(cons, src)
         }
         Token::RBrace => panic!("Better error handling needed :-O"),
@@ -54,12 +54,12 @@ where
     }
 }
 
-fn parse_cons<T>(cons: Cons, src: &mut Peekable<T>) -> Container
+fn parse_cons<T>(cons: Container, src: &mut Peekable<T>) -> Container
 where
     T: Iterator<Item = Token>,
 {
     let mut next = src.peek();
-    let ret = Container::new(DataObject::Cons(cons));
+    let ret = cons;
     let mut next_cons = ret.clone();
 
     loop {
@@ -70,14 +70,10 @@ where
                     break; // return ret;
                 }
                 _ => {
+                    next_cons.replace(DataObject::Cons(Cons::nil()));
                     let data_object = parse_data_object(src.next().unwrap(), src);
                     next_cons.borrow_mut().set_car(data_object);
-                    let new_cons = Cons::nil();
-                    next_cons
-                        .borrow_mut()
-                        .cdr()
-                        .replace(DataObject::Cons(new_cons));
-                    let temp = next_cons.borrow().cdr().clone();
+                    let temp = next_cons.borrow().cdr();
                     next_cons = temp;
                 }
             };
@@ -93,6 +89,28 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_parse_cons() {
+        let token = vec![
+            Token::LBrace,
+            Token::Number(1),
+            Token::Number(2),
+            Token::RBrace,
+        ];
+
+        let parser = Parser::new(token.into_iter());
+
+        let c: Vec<Container> = parser.collect();
+
+        assert_eq!(c.len(), 1);
+
+        println!("{:?}", *c[0].cdr().cdr().borrow());
+
+        assert!(matches!(*c[0].car().borrow(), DataObject::Number(1)));
+        assert!(matches!(*c[0].cdr().car().borrow(), DataObject::Number(2)));
+        assert!(matches!(*c[0].cdr().cdr().borrow(), DataObject::Nil));
+    }
 
     #[test]
     fn test_parse() {
@@ -111,46 +129,26 @@ mod tests {
         let parser = Parser::new(token.into_iter());
 
         let c: Vec<Container> = parser.collect();
-        println!("{:?}", c);
 
         assert_eq!(c.len(), 1);
 
         assert!(matches!(*c[0].car().borrow(), DataObject::Symbol(_)));
 
-        assert!(matches!(
-            *c[0].cdr().borrow().car().borrow(),
-            DataObject::Text(_)
-        ));
+        assert!(matches!(*c[0].cdr().car().borrow(), DataObject::Text(_)));
 
         assert!(matches!(
-            *c[0].cdr().borrow().cdr().cdr().car().borrow(),
+            *c[0].cdr().cdr().cdr().car().borrow(),
             DataObject::Number(1)
         ));
 
         assert!(matches!(
-            *c[0]
-                .cdr()
-                .borrow()
-                .cdr()
-                .cdr()
-                .cdr()
-                .borrow()
-                .car()
-                .borrow(),
+            *c[0].cdr().cdr().cdr().cdr().car().borrow(),
             DataObject::Number(2)
         ));
 
         assert!(matches!(
-            *c[0]
-                .cdr()
-                .borrow()
-                .cdr()
-                .cdr()
-                .cdr()
-                .borrow()
-                .cdr()
-                .borrow(),
-            DataObject::Cons(_)
+            *c[0].cdr().cdr().cdr().cdr().cdr().borrow(),
+            DataObject::Nil
         ));
     }
 }
