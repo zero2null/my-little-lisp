@@ -1,6 +1,10 @@
 use std::io::Read;
 
-use my_little_lisp::{interpreter::LispInterpreter, parser::Parser, scanner::Scanner};
+use my_little_lisp::{
+    interpreter::{LispInterpreter, eval_s_exp},
+    parser::Parser,
+    scanner::Scanner,
+};
 
 fn main() {
     println!("Hello, world!");
@@ -11,7 +15,7 @@ fn main() {
     let scanner = Scanner::new(reader.bytes().map(|x| x.unwrap() as char));
     let parser = Parser::new(scanner);
 
-    let mut interp = LispInterpreter::new(None);
+    let interp = LispInterpreter::new(None);
 
     let cnt = parser
         .map(|x| {
@@ -19,8 +23,8 @@ fn main() {
             x
         })
         .map(|x| {
-            x.visit(&mut interp).unwrap();
-            println!("{:?}", interp.result())
+            let result = eval_s_exp(Some(&interp), x);
+            println!("{:?}", result)
         })
         .count();
 

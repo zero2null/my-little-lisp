@@ -51,14 +51,10 @@ impl<'a> LispInterpreter<'a> {
     ) {
         self.functions.insert(name, func);
     }
-
-    pub fn result(&self) -> Option<&Container> {
-        self.result.as_ref()
-    }
 }
 
-fn eval_s_exp(env: &LispInterpreter, param: Container) -> Result<Container, LispError> {
-    let mut child_env = LispInterpreter::new(Some(env));
+pub fn eval_s_exp(env: Option<&LispInterpreter>, param: Container) -> Result<Container, LispError> {
+    let mut child_env = LispInterpreter::new(env);
     param.visit(&mut child_env).unwrap();
     return Ok(child_env.result.unwrap());
 }
@@ -70,7 +66,7 @@ fn global_op_plus(env: &LispInterpreter, param: Container) -> Result<Container, 
             acc
         }
         DataObject::Cons(_) => {
-            let val = eval_s_exp(env, item.clone()).unwrap();
+            let val = eval_s_exp(Some(env), item.clone()).unwrap();
             plus(&mut acc, &val).unwrap(); // TODO
             acc
         }
