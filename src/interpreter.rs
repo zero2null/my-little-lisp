@@ -1,72 +1,99 @@
-use std::collections::HashMap;
+use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
 use crate::ast::{self, AstVisitor, Container, ContainerIter, DataObject, nil, number, text};
 
 #[derive(Debug)]
 pub struct LispError {}
 
-pub struct LispInterpreter<'a> {
-    result: Option<Container>,
-
-    parent: Option<&'a LispInterpreter<'a>>,
-    functions: HashMap<String, fn(&LispInterpreter, Container) -> Result<Container, LispError>>,
+struct EnvironmentInner {
+    parent: Option<Environment>,
+    functions: HashMap<String, fn(&Environment, Container) -> Result<Container, LispError>>,
     bindings: HashMap<String, Container>,
 }
 
-impl<'a> LispInterpreter<'a> {
-    pub fn new(parent: Option<&'a LispInterpreter<'a>>) -> Self {
-        let mut ret = LispInterpreter {
-            result: None,
+#[derive(Clone)]
+pub struct Environment(Rc<RefCell<EnvironmentInner>>);
+
+impl Environment {
+    pub fn new(parent: Option<Environment>) -> Self {
+        let ret = EnvironmentInner {
             parent,
             functions: HashMap::new(),
             bindings: HashMap::new(),
         };
+        Environment(Rc::new(RefCell::new(ret)))
+    }
+
+    pub fn new_root() -> Environment {
+        let mut ret = Self::new(None);
         ret.insert_function("+".to_string(), global_op_plus);
         ret
     }
 
-    pub fn get_binding(&self, name: &str) -> Option<&Container> {
-        self.bindings
-            .get(name)
-            .or_else(|| self.parent.and_then(|p| p.get_binding(name)))
+    pub fn get_binding(&self, name: &str) -> Option<Container> {
+        let inner = self.0.borrow();
+        inner.bindings.get(name).map(|x| x.clone()).or_else(|| {
+            inner
+                .parent
+                .as_ref()
+                .and_then(|p| p.get_binding(name).clone())
+        })
     }
 
     pub fn insert_binding(&mut self, name: String, value: Container) {
-        self.bindings.insert(name, value);
+        self.0.borrow_mut().bindings.insert(name, value);
     }
 
     pub fn get_function(
         &self,
         name: &str,
-    ) -> Option<&fn(&LispInterpreter, Container) -> Result<Container, LispError>> {
-        self.functions
-            .get(name)
-            .or_else(|| self.parent.and_then(|p| p.get_function(name)))
+    ) -> Option<fn(&Environment, Container) -> Result<Container, LispError>> {
+        let inner = self.0.borrow();
+        inner.functions.get(name).map(|a| a.clone()).or_else(|| {
+            inner
+                .parent
+                .clone() // TODO FIXME !!!!!!!!!!!!!
+                .and_then(|p| p.get_function(name).clone())
+        })
     }
 
     pub fn insert_function(
         &mut self,
         name: String,
-        func: fn(&LispInterpreter, Container) -> Result<Container, LispError>,
+        func: fn(&Environment, Container) -> Result<Container, LispError>,
     ) {
-        self.functions.insert(name, func);
+        self.0.borrow_mut().functions.insert(name, func);
     }
 }
 
-pub fn eval_s_exp(env: Option<&LispInterpreter>, param: Container) -> Result<Container, LispError> {
-    let mut child_env = LispInterpreter::new(env);
-    param.visit(&mut child_env).unwrap();
-    return Ok(child_env.result.unwrap());
+struct LispInterpreter {
+    environment: Environment,
+    result: Option<Container>,
 }
 
-fn global_op_plus(env: &LispInterpreter, param: Container) -> Result<Container, LispError> {
+impl LispInterpreter {
+    pub fn new(environment: Environment) -> Self {
+        LispInterpreter {
+            result: None,
+            environment,
+        }
+    }
+}
+
+pub fn eval_s_exp(env: &Environment, param: Container) -> Result<Container, LispError> {
+    let mut interp = LispInterpreter::new(env.clone());
+    param.visit(&mut interp).unwrap();
+    return Ok(interp.result.unwrap()); // TODO FIXME !!!!!!!!!!
+}
+
+fn global_op_plus(env: &Environment, param: Container) -> Result<Container, LispError> {
     let result = ContainerIter::new(param).fold(number(0), |mut acc, item| match *item.borrow() {
         DataObject::Number(_) => {
             plus(&mut acc, &item).unwrap(); // TODO
             acc
         }
         DataObject::Cons(_) => {
-            let val = eval_s_exp(Some(env), item.clone()).unwrap();
+            let val = eval_s_exp(env, item.clone()).unwrap();
             plus(&mut acc, &val).unwrap(); // TODO
             acc
         }
@@ -91,7 +118,7 @@ pub fn plus(acc: &mut Container, other: &Container) -> Result<(), LispError> {
     }
 }
 
-impl<'a> AstVisitor for LispInterpreter<'a> {
+impl AstVisitor for LispInterpreter {
     fn visit_number(&mut self, nr: i64) -> Result<(), crate::Error> {
         self.result = Some(number(nr));
         Ok(())
@@ -111,9 +138,9 @@ impl<'a> AstVisitor for LispInterpreter<'a> {
         let a = car.borrow();
         match std::ops::Deref::deref(&a) {
             ast::DataObject::Symbol(sym) => {
-                let fun = self.get_function(sym);
+                let fun = self.environment.get_function(sym);
                 match fun {
-                    Some(f) => f(&self, cons.cdr()),
+                    Some(f) => f(&self.environment, cons.cdr()),
                     None => todo!(), // Not found error
                 }
             }
@@ -143,7 +170,7 @@ mod tests {
 
     #[test]
     fn test_interpret_number() {
-        let mut dut = LispInterpreter::new(None);
+        let mut dut = LispInterpreter::new(Environment::new_root());
         let ast = number(1);
         ast.visit(&mut dut).unwrap();
         assert_eq!(dut.result, Some(number(1)));
@@ -151,7 +178,7 @@ mod tests {
 
     #[test]
     fn test_interpret_text() {
-        let mut dut = LispInterpreter::new(None);
+        let mut dut = LispInterpreter::new(Environment::new_root());
         let ast = text("txt".to_string());
         ast.visit(&mut dut).unwrap();
         assert_eq!(dut.result, Some(text("txt".to_string())));
@@ -159,7 +186,7 @@ mod tests {
 
     #[test]
     fn test_interpret_nil() {
-        let mut dut = LispInterpreter::new(None);
+        let mut dut = LispInterpreter::new(Environment::new_root());
         let ast = nil();
         ast.visit(&mut dut).unwrap();
         assert_eq!(dut.result, Some(nil()));
@@ -167,7 +194,7 @@ mod tests {
 
     #[test]
     fn test_interpret_cons() {
-        let mut dut = LispInterpreter::new(None);
+        let mut dut = LispInterpreter::new(Environment::new_root());
         let ast = cons(
             symbol("+".to_string()),
             cons(number(1), cons(number(2), nil())),
