@@ -7,7 +7,7 @@ pub struct LispError {}
 
 struct EnvironmentInner {
     parent: Option<Environment>,
-    functions: HashMap<String, fn(&mut Environment, Container) -> Result<Container, LispError>>,
+    functions: HashMap<String, Rc<dyn Fn(&Environment, Container) -> Result<Container, LispError>>>, // TODO: Environment and Container as ref??
     bindings: HashMap<String, Container>,
 }
 
@@ -25,9 +25,10 @@ impl Environment {
     }
 
     pub fn new_root() -> Environment {
-        let mut ret = Self::new(None);
-        ret.insert_function("+".to_string(), global_op_plus);
-        ret.insert_function("defvar".to_string(), global_op_defvar);
+        let ret = Self::new(None);
+        ret.insert_function("+".to_string(), Rc::new(|e, p| global_op_plus(e, p)));
+        ret.insert_function("defvar".to_string(), Rc::new(global_op_defvar));
+        ret.insert_function("defun".to_string(), Rc::new(global_op_defun));
         ret
     }
 
@@ -41,27 +42,29 @@ impl Environment {
         })
     }
 
-    pub fn insert_binding(&mut self, name: String, value: Container) {
+    pub fn insert_binding(&self, name: String, value: Container) {
         self.0.borrow_mut().bindings.insert(name, value);
     }
 
     pub fn get_function(
         &self,
         name: &str,
-    ) -> Option<fn(&mut Environment, Container) -> Result<Container, LispError>> {
+    ) -> Result<Rc<dyn Fn(&Environment, Container) -> Result<Container, LispError>>, LispError>
+    {
         let inner = self.0.borrow();
-        inner.functions.get(name).map(|a| a.clone()).or_else(|| {
-            inner
-                .parent
-                .clone() // TODO FIXME !!!!!!!!!!!!!
-                .and_then(|p| p.get_function(name).clone())
-        })
+        match inner.functions.get(name) {
+            Some(fun) => Ok(fun.clone()),
+            None => match &inner.parent {
+                Some(p) => p.get_function(name),
+                None => Err(LispError {}),
+            },
+        }
     }
 
     pub fn insert_function(
-        &mut self,
+        &self,
         name: String,
-        func: fn(&mut Environment, Container) -> Result<Container, LispError>,
+        func: Rc<dyn Fn(&Environment, Container) -> Result<Container, LispError>>,
     ) {
         self.0.borrow_mut().functions.insert(name, func);
     }
@@ -89,25 +92,25 @@ impl LispInterpreter {
     }
 }
 
-pub fn eval_s_exp(env: &Environment, param: Container) -> Result<Container, LispError> {
+pub fn eval_s_exp(env: &Environment, param: &Container) -> Result<Container, LispError> {
     let mut interp = LispInterpreter::new(env.clone());
     param.visit(&mut interp).unwrap();
     return Ok(interp.result.unwrap()); // TODO FIXME !!!!!!!!!!
 }
 
-fn global_op_plus(env: &mut Environment, param: Container) -> Result<Container, LispError> {
+fn global_op_plus(env: &Environment, param: Container) -> Result<Container, LispError> {
     let result = ContainerIter::new(param).fold(number(0), |mut acc, item| match *item.borrow() {
         DataObject::Number(_) => {
             plus(&mut acc, &item).unwrap(); // TODO
             acc
         }
         DataObject::Cons(_) => {
-            let val = eval_s_exp(env, item.clone()).unwrap();
+            let val = eval_s_exp(env, &item).unwrap();
             plus(&mut acc, &val).unwrap(); // TODO
             acc
         }
         DataObject::Symbol(_) => {
-            let val = eval_s_exp(env, item.clone()).unwrap();
+            let val = eval_s_exp(env, &item).unwrap();
             plus(&mut acc, &val).unwrap(); // TODO
             acc
         }
@@ -118,7 +121,7 @@ fn global_op_plus(env: &mut Environment, param: Container) -> Result<Container, 
     return Ok(result);
 }
 
-fn global_op_defvar(env: &mut Environment, param: Container) -> Result<Container, LispError> {
+fn global_op_defvar(env: &Environment, param: Container) -> Result<Container, LispError> {
     let car = param.car();
     let a = car.borrow();
     let name = match std::ops::Deref::deref(&a) {
@@ -130,12 +133,92 @@ fn global_op_defvar(env: &mut Environment, param: Container) -> Result<Container
 
     let init_val = param.cdr().car();
 
-    println!("name: {:?}, init_val: {:?}", name, init_val);
+    // println!("name: {:?}, init_val: {:?}", name, init_val);
 
     env.insert_binding(name.unwrap(), init_val.clone());
 
-    // todo!()
     return Ok(init_val);
+}
+
+fn global_op_defun(env: &Environment, param: Container) -> Result<Container, LispError> {
+    // (defuin fun-name (param list) "Optional Doc String" (body-expression))
+
+    let car = param.car();
+    let a = car.borrow();
+    let name = match std::ops::Deref::deref(&a) {
+        DataObject::Symbol(sym) => Some(sym.clone()),
+        _ => None,
+    };
+
+    let param = param.cdr();
+    let car = param.car();
+
+    let args = car.clone();
+    // let a = car.borrow();
+    // let args = match std::ops::Deref::deref(&a) {
+    //     DataObject::Cons(cons) => Some(cons.clone()),
+    //     _ => None,
+    // };
+
+    let mut param = param.cdr();
+    let car = param.car();
+    let a = car.borrow();
+    let doc = match std::ops::Deref::deref(&a) {
+        DataObject::Text(_) => Some(a),
+        _ => None,
+    };
+
+    if doc.is_some() {
+        param = param.cdr();
+    }
+    let car = param.car();
+    let body = car;
+    // let a = car.borrow();
+    // let body = match std::ops::Deref::deref(&a) {
+    //     DataObject::Cons(cons) => Some(cons.clone()),
+    //     _ => None,
+    // };
+
+    // TODO: Error handling
+    let name = name.unwrap();
+
+    // let mut param_set = std::collections::HashSet::new();
+    // ContainerIter::new(args.clone())
+    //     .map(|x| {
+    //         let a = x.borrow();
+    //         match std::ops::Deref::deref(&a) {
+    //             DataObject::Number(_) => todo!(),
+    //             DataObject::Text(_) => todo!(),
+    //             DataObject::Symbol(sym) => param_set.insert(sym.clone()),
+    //             DataObject::Cons(cons) => todo!(),
+    //             DataObject::Nil => todo!(),
+    //         };
+    //     })
+    //     .for_each(drop);
+
+    let runner = move |env: &Environment, param_values: Container| {
+        let fun_env = Environment::new(Some(env.clone()));
+
+        ContainerIter::new(args.clone())
+            .zip(ContainerIter::new(param_values))
+            .for_each(|(n, v)| {
+                let a = n.borrow();
+                match std::ops::Deref::deref(&a) {
+                    DataObject::Symbol(n) => fun_env.insert_binding(n.clone(), v),
+                    _ => todo!(),
+                }
+            });
+
+        // println!("RUNNING DEFINED FUNCTION");
+        // println!("body: {:?}", body);
+
+        eval_s_exp(&fun_env, &body)
+    };
+
+    env.insert_function(name, Rc::new(runner));
+
+    // todo!()
+    return Ok(nil());
 }
 
 pub fn plus(acc: &mut Container, other: &Container) -> Result<(), LispError> {
@@ -175,8 +258,8 @@ impl AstVisitor for LispInterpreter {
             ast::DataObject::Symbol(sym) => {
                 let fun = self.environment.get_function(sym);
                 match fun {
-                    Some(f) => f(&mut self.environment, cons.cdr()),
-                    None => todo!(), // Not found error
+                    Ok(f) => f(&mut self.environment, cons.cdr()),
+                    Err(_) => todo!(), // Not found error
                 }
             }
             _ => {
@@ -260,6 +343,48 @@ mod tests {
         assert!(binding.is_some());
         let binding_val = binding.unwrap();
         assert!(matches!(*binding_val.borrow(), DataObject::Number(42)));
+    }
+
+    #[test]
+    fn test_defun() {
+        let mut dut = LispInterpreter::new(Environment::new_root());
+        let ast = cons(
+            symbol("defun".to_string()),
+            cons(
+                symbol("add".to_string()),
+                cons(
+                    cons(
+                        symbol("a".to_string()),
+                        cons(symbol("b".to_string()), nil()),
+                    ),
+                    cons(
+                        cons(
+                            symbol("+".to_string()),
+                            cons(
+                                symbol("a".to_string()),
+                                cons(symbol("b".to_string()), nil()),
+                            ),
+                        ),
+                        nil(),
+                    ),
+                ),
+            ),
+        );
+
+        ast.visit(&mut dut).unwrap();
+
+        // Verify the function was defined
+        let env = dut.environment;
+        let fun = env.get_function("add");
+        assert!(fun.is_ok());
+
+        // Test the defined function
+        let test_ast = cons(
+            symbol("add".to_string()),
+            cons(number(1), cons(number(2), nil())),
+        );
+        let result = eval_s_exp(&env, &test_ast).unwrap();
+        assert!(matches!(*result.borrow(), DataObject::Number(3)));
     }
 
     #[test]

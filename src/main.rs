@@ -23,7 +23,7 @@ fn main() {
             x
         })
         .map(|x| {
-            let result = eval_s_exp(&environment, x);
+            let result = eval_s_exp(&environment, &x);
             println!("{:?}", result)
         })
         .count();
