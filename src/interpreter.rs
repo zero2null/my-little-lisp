@@ -1,9 +1,6 @@
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
-use crate::{
-    Error,
-    ast::{self, AstVisitor, Container, ContainerIter, DataObject, nil, number, text},
-};
+use crate::ast::{self, AstVisitor, Container, ContainerIter, DataObject, nil, number, text};
 
 #[derive(Debug)]
 pub enum ErrorType {
@@ -14,32 +11,32 @@ pub enum ErrorType {
 
 #[derive(Debug)]
 pub struct LispError {
-    typ: ErrorType,
+    _typ: ErrorType,
 }
 
 impl LispError {
     fn expected_type(expected: &'static str) -> LispError {
         LispError {
-            typ: ErrorType::ExpectedType(expected),
+            _typ: ErrorType::ExpectedType(expected),
         }
     }
 
     fn foo_bar() -> LispError {
         LispError {
-            typ: ErrorType::FooBar,
+            _typ: ErrorType::FooBar,
         }
     }
 
     fn interpreter_error(msg: &'static str) -> LispError {
         LispError {
-            typ: ErrorType::InterpreterError(msg),
+            _typ: ErrorType::InterpreterError(msg),
         }
     }
 }
 
 struct EnvironmentInner {
     parent: Option<Environment>,
-    functions: HashMap<String, Rc<dyn Fn(&Environment, Container) -> Result<Container, LispError>>>, // TODO: Environment and Container as ref??
+    functions: HashMap<String, Rc<dyn Fn(&Environment, Container) -> Result<Container, LispError>>>,
     bindings: HashMap<String, Container>,
 }
 
@@ -126,10 +123,7 @@ impl LispInterpreter {
 
 pub fn eval_s_exp(env: &Environment, param: &Container) -> Result<Container, LispError> {
     let mut interp = LispInterpreter::new(env.clone());
-    param.visit(&mut interp).map_err(|e| match e {
-        Error::LispRuntime(lisp_error) => lisp_error,
-        _ => panic!("This should not happen"), // TODO: Fixme, consider using a better error type for the visit mehtod.
-    })?;
+    param.visit(&mut interp)?;
 
     match interp.result {
         Some(r) => Ok(r),
@@ -242,22 +236,23 @@ pub fn plus(acc: &mut Container, other: &Container) -> Result<(), LispError> {
 }
 
 impl AstVisitor for LispInterpreter {
-    fn visit_number(&mut self, nr: i64) -> Result<(), crate::Error> {
+    type Error = LispError;
+    fn visit_number(&mut self, nr: i64) -> Result<(), Self::Error> {
         self.result = Some(number(nr));
         Ok(())
     }
 
-    fn visit_text(&mut self, txt: &str) -> Result<(), crate::Error> {
+    fn visit_text(&mut self, txt: &str) -> Result<(), Self::Error> {
         self.result = Some(text(txt.to_string()));
         Ok(())
     }
 
-    fn visit_symbol(&mut self, sym: &str) -> Result<(), crate::Error> {
+    fn visit_symbol(&mut self, sym: &str) -> Result<(), Self::Error> {
         self.result = self.environment.get_binding(sym);
         Ok(())
     }
 
-    fn visit_cons(&mut self, cons: &ast::Cons) -> Result<(), crate::Error> {
+    fn visit_cons(&mut self, cons: &ast::Cons) -> Result<(), Self::Error> {
         let car = cons.car();
         let a = car.borrow();
         match std::ops::Deref::deref(&a) {
@@ -277,10 +272,10 @@ impl AstVisitor for LispInterpreter {
             self.result = Some(r);
             ()
         })
-        .map_err(|e| crate::Error::LispRuntime(e))
+        // .map_err(|e| crate::Error::LispRuntime(e))
     }
 
-    fn visit_nil(&mut self) -> Result<(), crate::Error> {
+    fn visit_nil(&mut self) -> Result<(), Self::Error> {
         self.result = Some(nil());
         Ok(())
     }

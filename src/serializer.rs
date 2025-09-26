@@ -1,6 +1,17 @@
 use std::io::Write;
 
-use crate::{Error, ast::*};
+use crate::ast::*;
+
+#[derive(Debug)]
+pub enum SerializerError {
+    Io(std::io::Error),
+}
+
+impl From<std::io::Error> for SerializerError {
+    fn from(value: std::io::Error) -> Self {
+        SerializerError::Io(value)
+    }
+}
 
 pub struct LispSerializer<T>
 where
@@ -22,7 +33,7 @@ where
         self.writer
     }
 
-    fn cons_visitor_inner(&mut self, cons: Container) -> Result<(), Error> {
+    fn cons_visitor_inner(&mut self, cons: Container) -> Result<(), SerializerError> {
         match *cons.borrow() {
             DataObject::Cons(_) => {
                 let car = cons.car();
@@ -44,25 +55,26 @@ impl<T> AstVisitor for LispSerializer<T>
 where
     T: Write,
 {
-    fn visit_number(&mut self, nr: i64) -> Result<(), Error> {
+    type Error = SerializerError;
+    fn visit_number(&mut self, nr: i64) -> Result<(), Self::Error> {
         self.writer
             .write_fmt(format_args!("{}", nr))
             .map_err(|e| e.into())
     }
 
-    fn visit_text(&mut self, text: &str) -> Result<(), Error> {
+    fn visit_text(&mut self, text: &str) -> Result<(), Self::Error> {
         self.writer
             .write_fmt(format_args!("\"{}\"", &text))
             .map_err(|e| e.into())
     }
 
-    fn visit_symbol(&mut self, sym: &str) -> Result<(), Error> {
+    fn visit_symbol(&mut self, sym: &str) -> Result<(), Self::Error> {
         self.writer
             .write_fmt(format_args!("{}", &sym))
             .map_err(|e| e.into())
     }
 
-    fn visit_cons(&mut self, cons: &Cons) -> Result<(), Error> {
+    fn visit_cons(&mut self, cons: &Cons) -> Result<(), Self::Error> {
         if cons.is_nil() {
             self.writer.write_all("()".as_bytes())?;
         } else {
@@ -86,7 +98,7 @@ where
         Ok(())
     }
 
-    fn visit_nil(&mut self) -> Result<(), Error> {
+    fn visit_nil(&mut self) -> Result<(), Self::Error> {
         self.writer.write_all("()".as_bytes()).map_err(|e| e.into())
     }
 }

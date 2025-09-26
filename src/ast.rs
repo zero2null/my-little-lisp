@@ -3,8 +3,6 @@ use std::{
     rc::Rc,
 };
 
-use crate::Error;
-
 #[derive(Debug, PartialEq)]
 pub enum DataObject {
     Number(i64),
@@ -59,7 +57,7 @@ impl DataObject {
         matches!(self, DataObject::Nil)
     }
 
-    pub fn visit<T>(&self, visitor: &mut T) -> Result<(), Error>
+    pub fn visit<T>(&self, visitor: &mut T) -> Result<(), T::Error>
     where
         T: AstVisitor,
     {
@@ -178,7 +176,7 @@ impl Container {
         self.borrow_mut().set_cdr(cdr);
     }
 
-    pub fn visit<T>(&self, visitor: &mut T) -> Result<(), Error>
+    pub fn visit<T>(&self, visitor: &mut T) -> Result<(), T::Error>
     where
         T: AstVisitor,
     {
@@ -237,11 +235,12 @@ impl Cons {
 }
 
 pub trait AstVisitor {
-    fn visit_number(&mut self, nr: i64) -> Result<(), Error>;
-    fn visit_text(&mut self, text: &str) -> Result<(), Error>;
-    fn visit_symbol(&mut self, sym: &str) -> Result<(), Error>;
-    fn visit_cons(&mut self, cons: &Cons) -> Result<(), Error>;
-    fn visit_nil(&mut self) -> Result<(), Error>;
+    type Error;
+    fn visit_number(&mut self, nr: i64) -> Result<(), Self::Error>;
+    fn visit_text(&mut self, text: &str) -> Result<(), Self::Error>;
+    fn visit_symbol(&mut self, sym: &str) -> Result<(), Self::Error>;
+    fn visit_cons(&mut self, cons: &Cons) -> Result<(), Self::Error>;
+    fn visit_nil(&mut self) -> Result<(), Self::Error>;
 }
 
 pub fn nil() -> Container {
