@@ -71,6 +71,36 @@ impl DataObject {
             DataObject::Nil => visitor.visit_nil(),
         }
     }
+
+    pub fn variant_name(&self) -> &'static str {
+        match self {
+            DataObject::Number(_) => DataObject::variant_name_number(),
+            DataObject::Text(_) => DataObject::variant_name_text(),
+            DataObject::Symbol(_) => DataObject::variant_name_symbol(),
+            DataObject::Cons(_) => DataObject::variant_name_cons(),
+            DataObject::Nil => DataObject::variant_name_nil(),
+        }
+    }
+
+    pub fn variant_name_number() -> &'static str {
+        "Number"
+    }
+
+    pub fn variant_name_text() -> &'static str {
+        "Text"
+    }
+
+    pub fn variant_name_symbol() -> &'static str {
+        "Symbol"
+    }
+
+    pub fn variant_name_cons() -> &'static str {
+        "Cons"
+    }
+
+    pub fn variant_name_nil() -> &'static str {
+        "Nil"
+    }
 }
 
 pub struct ContainerIter {

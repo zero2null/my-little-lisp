@@ -1,9 +1,41 @@
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
-use crate::ast::{self, AstVisitor, Container, ContainerIter, DataObject, nil, number, text};
+use crate::{
+    Error,
+    ast::{self, AstVisitor, Container, ContainerIter, DataObject, nil, number, text},
+};
 
 #[derive(Debug)]
-pub struct LispError {}
+pub enum ErrorType {
+    ExpectedType(&'static str),
+    FooBar,
+    InterpreterError(&'static str),
+}
+
+#[derive(Debug)]
+pub struct LispError {
+    typ: ErrorType,
+}
+
+impl LispError {
+    fn expected_type(expected: &'static str) -> LispError {
+        LispError {
+            typ: ErrorType::ExpectedType(expected),
+        }
+    }
+
+    fn foo_bar() -> LispError {
+        LispError {
+            typ: ErrorType::FooBar,
+        }
+    }
+
+    fn interpreter_error(msg: &'static str) -> LispError {
+        LispError {
+            typ: ErrorType::InterpreterError(msg),
+        }
+    }
+}
 
 struct EnvironmentInner {
     parent: Option<Environment>,
@@ -56,7 +88,7 @@ impl Environment {
             Some(fun) => Ok(fun.clone()),
             None => match &inner.parent {
                 Some(p) => p.get_function(name),
-                None => Err(LispError {}),
+                None => Err(LispError::foo_bar()),
             },
         }
     }
@@ -94,71 +126,71 @@ impl LispInterpreter {
 
 pub fn eval_s_exp(env: &Environment, param: &Container) -> Result<Container, LispError> {
     let mut interp = LispInterpreter::new(env.clone());
-    param.visit(&mut interp).unwrap();
-    return Ok(interp.result.unwrap()); // TODO FIXME !!!!!!!!!!
+    param.visit(&mut interp).map_err(|e| match e {
+        Error::LispRuntime(lisp_error) => lisp_error,
+        _ => panic!("This should not happen"), // TODO: Fixme, consider using a better error type for the visit mehtod.
+    })?;
+
+    match interp.result {
+        Some(r) => Ok(r),
+        None => Err(LispError::interpreter_error(
+            "eval_s_exp did not produce an result",
+        )),
+    }
 }
 
 fn global_op_plus(env: &Environment, param: Container) -> Result<Container, LispError> {
-    let result = ContainerIter::new(param).fold(number(0), |mut acc, item| match *item.borrow() {
-        DataObject::Number(_) => {
-            plus(&mut acc, &item).unwrap(); // TODO
-            acc
-        }
-        DataObject::Cons(_) => {
-            let val = eval_s_exp(env, &item).unwrap();
-            plus(&mut acc, &val).unwrap(); // TODO
-            acc
-        }
-        DataObject::Symbol(_) => {
-            let val = eval_s_exp(env, &item).unwrap();
-            plus(&mut acc, &val).unwrap(); // TODO
-            acc
-        }
-        _ => {
-            todo!();
-        }
-    });
-    return Ok(result);
+    let result =
+        ContainerIter::new(param).fold(Ok(number(0)), |mut acc, item| match *item.borrow() {
+            DataObject::Number(_) => {
+                plus(&mut acc.as_mut().unwrap(), &item).unwrap(); // TODO
+                acc
+            }
+            DataObject::Cons(_) => {
+                let val = eval_s_exp(env, &item).unwrap();
+                plus(&mut acc.as_mut().unwrap(), &val).unwrap(); // TODO
+                acc
+            }
+            DataObject::Symbol(_) => {
+                let val = eval_s_exp(env, &item).unwrap();
+                plus(&mut acc.as_mut().unwrap(), &val).unwrap(); // TODO
+                acc
+            }
+            _ => Err(LispError::expected_type(DataObject::variant_name_number())),
+        });
+    return result;
 }
 
 fn global_op_defvar(env: &Environment, param: Container) -> Result<Container, LispError> {
+    // (defvar name optional-init-value)
     let car = param.car();
     let a = car.borrow();
     let name = match std::ops::Deref::deref(&a) {
-        DataObject::Symbol(sym) => Some(sym.clone()),
-        _ => None,
+        DataObject::Symbol(sym) => sym.clone(),
+        _ => return Err(LispError::expected_type(DataObject::variant_name_symbol())),
     };
-
-    // TODO: Error handling
 
     let init_val = param.cdr().car();
 
-    // println!("name: {:?}, init_val: {:?}", name, init_val);
-
-    env.insert_binding(name.unwrap(), init_val.clone());
+    env.insert_binding(name, init_val.clone());
 
     return Ok(init_val);
 }
 
 fn global_op_defun(env: &Environment, param: Container) -> Result<Container, LispError> {
-    // (defuin fun-name (param list) "Optional Doc String" (body-expression))
+    // (defun fun-name (param list) "Optional Doc String" (body-expression))
 
     let car = param.car();
     let a = car.borrow();
     let name = match std::ops::Deref::deref(&a) {
-        DataObject::Symbol(sym) => Some(sym.clone()),
-        _ => None,
+        DataObject::Symbol(sym) => sym.clone(),
+        _ => return Err(LispError::expected_type(DataObject::variant_name_symbol())),
     };
 
     let param = param.cdr();
     let car = param.car();
 
     let args = car.clone();
-    // let a = car.borrow();
-    // let args = match std::ops::Deref::deref(&a) {
-    //     DataObject::Cons(cons) => Some(cons.clone()),
-    //     _ => None,
-    // };
 
     let mut param = param.cdr();
     let car = param.car();
@@ -173,28 +205,6 @@ fn global_op_defun(env: &Environment, param: Container) -> Result<Container, Lis
     }
     let car = param.car();
     let body = car;
-    // let a = car.borrow();
-    // let body = match std::ops::Deref::deref(&a) {
-    //     DataObject::Cons(cons) => Some(cons.clone()),
-    //     _ => None,
-    // };
-
-    // TODO: Error handling
-    let name = name.unwrap();
-
-    // let mut param_set = std::collections::HashSet::new();
-    // ContainerIter::new(args.clone())
-    //     .map(|x| {
-    //         let a = x.borrow();
-    //         match std::ops::Deref::deref(&a) {
-    //             DataObject::Number(_) => todo!(),
-    //             DataObject::Text(_) => todo!(),
-    //             DataObject::Symbol(sym) => param_set.insert(sym.clone()),
-    //             DataObject::Cons(cons) => todo!(),
-    //             DataObject::Nil => todo!(),
-    //         };
-    //     })
-    //     .for_each(drop);
 
     let runner = move |env: &Environment, param_values: Container| {
         let fun_env = Environment::new(Some(env.clone()));
@@ -209,15 +219,11 @@ fn global_op_defun(env: &Environment, param: Container) -> Result<Container, Lis
                 }
             });
 
-        // println!("RUNNING DEFINED FUNCTION");
-        // println!("body: {:?}", body);
-
         eval_s_exp(&fun_env, &body)
     };
 
     env.insert_function(name, Rc::new(runner));
 
-    // todo!()
     return Ok(nil());
 }
 
@@ -229,9 +235,9 @@ pub fn plus(acc: &mut Container, other: &Container) -> Result<(), LispError> {
                 *acc_nr = *acc_nr + other_nr;
                 Ok(())
             }
-            _ => Err(LispError {}),
+            _ => Err(LispError::expected_type(DataObject::variant_name_number())),
         },
-        _ => Err(LispError {}),
+        _ => Err(LispError::expected_type(DataObject::variant_name_number())),
     }
 }
 
@@ -271,7 +277,7 @@ impl AstVisitor for LispInterpreter {
             self.result = Some(r);
             ()
         })
-        .map_err(|e| crate::Error::LispRuntime()) // TODO: Forward error...
+        .map_err(|e| crate::Error::LispRuntime(e))
     }
 
     fn visit_nil(&mut self) -> Result<(), crate::Error> {

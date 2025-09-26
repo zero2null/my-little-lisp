@@ -1,3 +1,5 @@
+use interpreter::LispError;
+
 pub mod ast;
 pub mod interpreter;
 pub mod list;
@@ -8,7 +10,7 @@ pub mod serializer;
 #[derive(Debug)]
 pub enum Error {
     Io(std::io::Error),
-    LispRuntime(),
+    LispRuntime(LispError),
 }
 
 impl From<std::io::Error> for Error {
