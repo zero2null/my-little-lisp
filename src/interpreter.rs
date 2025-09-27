@@ -8,6 +8,7 @@ use crate::ast::{
 pub enum ErrorType {
     ExpectedType(&'static str),
     FunctionNotFound(String),
+    BindingNotFound(String),
     FooBar,
     InterpreterError(&'static str),
 }
@@ -27,6 +28,12 @@ impl LispError {
     fn function_not_found(name: String) -> LispError {
         LispError {
             _typ: ErrorType::FunctionNotFound(name),
+        }
+    }
+
+    fn binding_not_found(name: String) -> LispError {
+        LispError {
+            _typ: ErrorType::BindingNotFound(name),
         }
     }
 
@@ -151,17 +158,17 @@ fn global_op_plus(env: &Environment, param: Container) -> Result<Container, Lisp
     let result =
         ContainerIter::new(param).fold(Ok(number(0)), |mut acc, item| match *item.borrow() {
             DataObject::Number(_) => {
-                plus(&mut acc.as_mut().unwrap(), &item).unwrap(); // TODO
+                plus(&mut acc.as_mut().unwrap(), &item)?;
                 acc
             }
             DataObject::Cons(_) => {
-                let val = eval_s_exp(env, &item).unwrap();
-                plus(&mut acc.as_mut().unwrap(), &val).unwrap(); // TODO
+                let val = eval_s_exp(env, &item)?;
+                plus(&mut acc.as_mut().unwrap(), &val)?;
                 acc
             }
             DataObject::Symbol(_) => {
-                let val = eval_s_exp(env, &item).unwrap();
-                plus(&mut acc.as_mut().unwrap(), &val).unwrap(); // TODO
+                let val = eval_s_exp(env, &item)?;
+                plus(&mut acc.as_mut().unwrap(), &val)?;
                 acc
             }
             _ => Err(LispError::expected_type(DataObject::variant_name_number())),
@@ -301,8 +308,14 @@ impl AstVisitor for LispInterpreter {
     }
 
     fn visit_symbol(&mut self, sym: &str) -> Result<(), Self::Error> {
-        self.result = self.environment.get_binding(sym);
-        Ok(())
+        let binding = self.environment.get_binding(sym);
+        match binding {
+            Some(b) => {
+                self.result = Some(b);
+                Ok(())
+            }
+            None => Err(LispError::binding_not_found(sym.to_string())),
+        }
     }
 
     fn visit_cons(&mut self, cons: &ast::Cons) -> Result<(), Self::Error> {
@@ -443,7 +456,7 @@ mod tests {
         let result = eval_s_exp(&env, &test_ast).unwrap();
         assert!(matches!(*result.borrow(), DataObject::Number(3)));
     }
-    
+
     #[test]
     fn test_return_from() {
         let mut dut = LispInterpreter::new(Environment::new_root());
