@@ -1,10 +1,13 @@
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
-use crate::ast::{self, AstVisitor, Container, ContainerIter, DataObject, nil, number, text};
+use crate::ast::{
+    self, AstVisitor, Container, ContainerIter, DataObject, nil, number, return_from, text,
+};
 
 #[derive(Debug)]
 pub enum ErrorType {
     ExpectedType(&'static str),
+    FunctionNotFound(String),
     FooBar,
     InterpreterError(&'static str),
 }
@@ -18,6 +21,12 @@ impl LispError {
     fn expected_type(expected: &'static str) -> LispError {
         LispError {
             _typ: ErrorType::ExpectedType(expected),
+        }
+    }
+
+    fn function_not_found(name: String) -> LispError {
+        LispError {
+            _typ: ErrorType::FunctionNotFound(name),
         }
     }
 
@@ -36,7 +45,8 @@ impl LispError {
 
 struct EnvironmentInner {
     parent: Option<Environment>,
-    functions: HashMap<String, Rc<dyn Fn(&Environment, Container) -> Result<Container, LispError>>>,
+    functions:
+        HashMap<String, Rc<dyn Fn(&Environment, &str, Container) -> Result<Container, LispError>>>,
     bindings: HashMap<String, Container>,
 }
 
@@ -55,9 +65,13 @@ impl Environment {
 
     pub fn new_root() -> Environment {
         let ret = Self::new(None);
-        ret.insert_function("+".to_string(), Rc::new(|e, p| global_op_plus(e, p)));
+        ret.insert_function(
+            "+".to_string(),
+            Rc::new(|env, _namen, args| global_op_plus(env, args)),
+        );
         ret.insert_function("defvar".to_string(), Rc::new(global_op_defvar));
         ret.insert_function("defun".to_string(), Rc::new(global_op_defun));
+        ret.insert_function("return-from".to_string(), Rc::new(global_op_return_from));
         ret
     }
 
@@ -78,7 +92,7 @@ impl Environment {
     pub fn get_function(
         &self,
         name: &str,
-    ) -> Result<Rc<dyn Fn(&Environment, Container) -> Result<Container, LispError>>, LispError>
+    ) -> Result<Rc<dyn Fn(&Environment, &str, Container) -> Result<Container, LispError>>, LispError>
     {
         let inner = self.0.borrow();
         match inner.functions.get(name) {
@@ -93,7 +107,7 @@ impl Environment {
     pub fn insert_function(
         &self,
         name: String,
-        func: Rc<dyn Fn(&Environment, Container) -> Result<Container, LispError>>,
+        func: Rc<dyn Fn(&Environment, &str, Container) -> Result<Container, LispError>>,
     ) {
         self.0.borrow_mut().functions.insert(name, func);
     }
@@ -155,7 +169,11 @@ fn global_op_plus(env: &Environment, param: Container) -> Result<Container, Lisp
     return result;
 }
 
-fn global_op_defvar(env: &Environment, param: Container) -> Result<Container, LispError> {
+fn global_op_defvar(
+    env: &Environment,
+    _symbol: &str,
+    param: Container,
+) -> Result<Container, LispError> {
     // (defvar name optional-init-value)
     let car = param.car();
     let a = car.borrow();
@@ -171,7 +189,11 @@ fn global_op_defvar(env: &Environment, param: Container) -> Result<Container, Li
     return Ok(init_val);
 }
 
-fn global_op_defun(env: &Environment, param: Container) -> Result<Container, LispError> {
+fn global_op_defun(
+    env: &Environment,
+    _symbol: &str,
+    param: Container,
+) -> Result<Container, LispError> {
     // (defun fun-name (param list) "Optional Doc String" (body-expression))
 
     let car = param.car();
@@ -200,7 +222,7 @@ fn global_op_defun(env: &Environment, param: Container) -> Result<Container, Lis
     let car = param.car();
     let body = car;
 
-    let runner = move |env: &Environment, param_values: Container| {
+    let runner = move |env: &Environment, _symbol: &str, param_values: Container| {
         let fun_env = Environment::new(Some(env.clone()));
 
         ContainerIter::new(args.clone())
@@ -213,12 +235,43 @@ fn global_op_defun(env: &Environment, param: Container) -> Result<Container, Lis
                 }
             });
 
-        eval_s_exp(&fun_env, &body)
+        let result = eval_s_exp(&fun_env, &body).unwrap();
+        let clone = result.clone();
+        let a = result.borrow();
+        let result: Result<Container, LispError> = match std::ops::Deref::deref(&a) {
+            DataObject::ReturnFrom(sym, value) => {
+                if sym == _symbol {
+                    Ok(value.clone())
+                } else {
+                    Ok(clone)
+                }
+            }
+            _ => Ok(clone),
+        };
+        result
     };
 
     env.insert_function(name, Rc::new(runner));
 
     return Ok(nil());
+}
+
+fn global_op_return_from(
+    _env: &Environment,
+    _symbol: &str,
+    param: Container,
+) -> Result<Container, LispError> {
+    let car = param.car();
+    let a = car.borrow();
+    let name = match std::ops::Deref::deref(&a) {
+        DataObject::Symbol(sym) => sym.clone(),
+        _ => return Err(LispError::expected_type(DataObject::variant_name_symbol())),
+    };
+
+    let param = param.cdr();
+    let value = param.car();
+
+    Ok(return_from(name, value))
 }
 
 pub fn plus(acc: &mut Container, other: &Container) -> Result<(), LispError> {
@@ -259,8 +312,8 @@ impl AstVisitor for LispInterpreter {
             ast::DataObject::Symbol(sym) => {
                 let fun = self.environment.get_function(sym);
                 match fun {
-                    Ok(f) => f(&mut self.environment, cons.cdr()),
-                    Err(_) => todo!(), // Not found error
+                    Ok(f) => f(&mut self.environment, sym, cons.cdr()),
+                    Err(_) => Err(LispError::function_not_found(sym.to_string())),
                 }
             }
             _ => {
@@ -272,12 +325,15 @@ impl AstVisitor for LispInterpreter {
             self.result = Some(r);
             ()
         })
-        // .map_err(|e| crate::Error::LispRuntime(e))
     }
 
     fn visit_nil(&mut self) -> Result<(), Self::Error> {
         self.result = Some(nil());
         Ok(())
+    }
+
+    fn visit_return_from(&mut self, _sym: &str, _value: &Container) -> Result<(), Self::Error> {
+        todo!()
     }
 }
 
@@ -386,6 +442,39 @@ mod tests {
         );
         let result = eval_s_exp(&env, &test_ast).unwrap();
         assert!(matches!(*result.borrow(), DataObject::Number(3)));
+    }
+    
+    #[test]
+    fn test_return_from() {
+        let mut dut = LispInterpreter::new(Environment::new_root());
+        let ast = cons(
+            symbol("defun".to_string()),
+            cons(
+                symbol("test-fun".to_string()),
+                cons(
+                    nil(),
+                    cons(
+                        cons(
+                            symbol("return-from".to_string()),
+                            cons(symbol("test-fun".to_string()), cons(number(42), nil())),
+                        ),
+                        nil(),
+                    ),
+                ),
+            ),
+        );
+
+        ast.visit(&mut dut).unwrap();
+
+        // Verify the function was defined
+        let env = dut.environment;
+        let fun = env.get_function("test-fun");
+        assert!(fun.is_ok());
+
+        // Test the defined function
+        let test_ast = cons(symbol("test-fun".to_string()), nil());
+        let result = eval_s_exp(&env, &test_ast).unwrap();
+        assert!(matches!(*result.borrow(), DataObject::Number(42)));
     }
 
     #[test]

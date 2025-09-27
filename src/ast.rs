@@ -10,46 +10,35 @@ pub enum DataObject {
     Symbol(String),
     Cons(Cons),
     Nil,
+    ReturnFrom(String, Container),
 }
 
 impl DataObject {
     pub fn car(&self) -> Container {
         match self {
-            DataObject::Number(_) => todo!(),
-            DataObject::Text(_) => todo!(),
-            DataObject::Symbol(_) => todo!(),
             DataObject::Cons(cons) => cons.car(),
-            DataObject::Nil => todo!(),
+            _ => todo!(),
         }
     }
 
     pub fn set_car(&mut self, car: Container) {
         match self {
-            DataObject::Number(_) => todo!(),
-            DataObject::Text(_) => todo!(),
-            DataObject::Symbol(_) => todo!(),
             DataObject::Cons(cons) => cons.set_car(car),
-            DataObject::Nil => todo!(),
+            _ => todo!(),
         }
     }
 
     pub fn cdr(&self) -> Container {
         match self {
-            DataObject::Number(_) => todo!(),
-            DataObject::Text(_) => todo!(),
-            DataObject::Symbol(_) => todo!(),
             DataObject::Cons(cons) => cons.cdr(),
-            DataObject::Nil => todo!(),
+            _ => todo!(),
         }
     }
 
     pub fn set_cdr(&mut self, cdr: Container) {
         match self {
-            DataObject::Number(_) => todo!(),
-            DataObject::Text(_) => todo!(),
-            DataObject::Symbol(_) => todo!(),
             DataObject::Cons(cons) => cons.set_cdr(cdr),
-            DataObject::Nil => todo!(),
+            _ => todo!(),
         }
     }
 
@@ -67,6 +56,7 @@ impl DataObject {
             DataObject::Symbol(sym) => visitor.visit_symbol(sym),
             DataObject::Cons(cons) => visitor.visit_cons(cons),
             DataObject::Nil => visitor.visit_nil(),
+            DataObject::ReturnFrom(sym, value) => visitor.visit_return_from(sym, value),
         }
     }
 
@@ -77,6 +67,7 @@ impl DataObject {
             DataObject::Symbol(_) => DataObject::variant_name_symbol(),
             DataObject::Cons(_) => DataObject::variant_name_cons(),
             DataObject::Nil => DataObject::variant_name_nil(),
+            DataObject::ReturnFrom(_, _) => DataObject::variant_name_return_from(),
         }
     }
 
@@ -98,6 +89,10 @@ impl DataObject {
 
     pub fn variant_name_nil() -> &'static str {
         "Nil"
+    }
+
+    pub fn variant_name_return_from() -> &'static str {
+        "ReturnFrom"
     }
 }
 
@@ -191,6 +186,7 @@ impl Container {
             DataObject::Symbol(_) => false,
             DataObject::Cons(c) => c.is_nil(),
             DataObject::Nil => true,
+            DataObject::ReturnFrom(_, _) => false,
         }
     }
 }
@@ -241,6 +237,7 @@ pub trait AstVisitor {
     fn visit_symbol(&mut self, sym: &str) -> Result<(), Self::Error>;
     fn visit_cons(&mut self, cons: &Cons) -> Result<(), Self::Error>;
     fn visit_nil(&mut self) -> Result<(), Self::Error>;
+    fn visit_return_from(&mut self, sym: &str, value: &Container) -> Result<(), Self::Error>;
 }
 
 pub fn nil() -> Container {
@@ -261,6 +258,10 @@ pub fn symbol(sym: String) -> Container {
 
 pub fn cons(car: Container, cdr: Container) -> Container {
     Container::new(DataObject::Cons(Cons::new(car, cdr)))
+}
+
+pub fn return_from(sym: String, value: Container) -> Container {
+    Container::new(DataObject::ReturnFrom(sym, value))
 }
 
 #[cfg(test)]

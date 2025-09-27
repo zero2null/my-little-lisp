@@ -57,21 +57,18 @@ where
 {
     type Error = SerializerError;
     fn visit_number(&mut self, nr: i64) -> Result<(), Self::Error> {
-        self.writer
-            .write_fmt(format_args!("{}", nr))
-            .map_err(|e| e.into())
+        self.writer.write_fmt(format_args!("{}", nr))?;
+        Ok(())
     }
 
     fn visit_text(&mut self, text: &str) -> Result<(), Self::Error> {
-        self.writer
-            .write_fmt(format_args!("\"{}\"", &text))
-            .map_err(|e| e.into())
+        self.writer.write_fmt(format_args!("\"{}\"", &text))?;
+        Ok(())
     }
 
     fn visit_symbol(&mut self, sym: &str) -> Result<(), Self::Error> {
-        self.writer
-            .write_fmt(format_args!("{}", &sym))
-            .map_err(|e| e.into())
+        self.writer.write_fmt(format_args!("{}", &sym))?;
+        Ok(())
     }
 
     fn visit_cons(&mut self, cons: &Cons) -> Result<(), Self::Error> {
@@ -99,7 +96,17 @@ where
     }
 
     fn visit_nil(&mut self) -> Result<(), Self::Error> {
-        self.writer.write_all("()".as_bytes()).map_err(|e| e.into())
+        self.writer.write_all("()".as_bytes())?;
+        Ok(())
+    }
+
+    fn visit_return_from(&mut self, sym: &str, value: &Container) -> Result<(), Self::Error> {
+        self.writer.write_all("(return-from ".as_bytes())?;
+        self.writer.write_fmt(format_args!("{}", &sym))?;
+        self.writer.write_all(" ".as_bytes())?;
+        value.visit(self)?;
+        self.writer.write_all(")".as_bytes())?;
+        Ok(())
     }
 }
 
@@ -147,5 +154,16 @@ mod tests {
         let buf = dut.get_writer();
         let ascii = String::from_utf8_lossy(&buf);
         assert_eq!(ascii, "(1 (10) \"hi\" sym)")
+    }
+
+    #[test]
+    fn stest_serializer_compressed_return_from() {
+        let ast = return_from("my-fun".to_string(), nil());
+        let buf: Vec<u8> = Vec::new();
+        let mut dut = LispSerializer::new(buf, true);
+        ast.visit(&mut dut).unwrap();
+        let buf = dut.get_writer();
+        let ascii = String::from_utf8_lossy(&buf);
+        assert_eq!(ascii, "(return-from my-fun ())")
     }
 }
