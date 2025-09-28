@@ -193,6 +193,27 @@ impl Container {
     pub fn iter(self) -> ContainerIter {
         ContainerIter::new(self)
     }
+
+    pub fn shift(&self) -> (Container, Container) {
+        let car = self.car();
+        let cdr = self.cdr();
+        (car, cdr)
+    }
+
+    // pub fn copy_from(&mut self, other: &Container) {
+    //     let a = other.borrow();
+    //     let dst = match std::ops::Deref::deref(&a) {
+    //         DataObject::Number(nr) => DataObject::Number(*nr),
+    //         DataObject::Text(txt) => DataObject::Text(txt.to_string()),
+    //         DataObject::Symbol(sym) => DataObject::Symbol(sym.to_string()),
+    //         DataObject::Cons(cons) => DataObject::Cons(cons.clone()),
+    //         DataObject::Nil => DataObject::Nil,
+    //         DataObject::ReturnFrom(name, value) => {
+    //             DataObject::ReturnFrom(name.to_string(), value.clone())
+    //         }
+    //     };
+    //     self.replace(dst);
+    // }
 }
 
 #[derive(Clone, Debug, PartialEq)]

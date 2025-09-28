@@ -86,6 +86,7 @@ impl Environment {
         ret.insert_function("return-from".to_string(), Rc::new(global_op_return_from));
         ret.insert_function("let".to_string(), Rc::new(global_op_let));
         ret.insert_function("progn".to_string(), Rc::new(global_op_progn));
+        ret.insert_function("if".to_string(), Rc::new(global_op_if));
         ret
     }
 
@@ -234,19 +235,17 @@ fn global_op_defun(
 ) -> Result<Container, LispError> {
     // (defun fun-name (param list) "Optional Doc String" (body-expression))
 
-    let car = param.car();
+    let (car, param) = param.shift();
     let a = car.borrow();
     let name = match std::ops::Deref::deref(&a) {
         DataObject::Symbol(sym) => sym.clone(),
         _ => return Err(LispError::expected_type(DataObject::variant_name_symbol())),
     };
 
-    let param = param.cdr();
-    let car = param.car();
+    let (car, mut param) = param.shift();
 
     let args = car.clone();
 
-    let mut param = param.cdr();
     let car = param.car();
     let a = car.borrow();
     let doc = match std::ops::Deref::deref(&a) {
@@ -300,14 +299,13 @@ fn global_op_return_from(
     _symbol: &str,
     param: Container,
 ) -> Result<Container, LispError> {
-    let car = param.car();
+    let (car, param) = param.shift();
     let a = car.borrow();
     let name = match std::ops::Deref::deref(&a) {
         DataObject::Symbol(sym) => sym,
         _ => return Err(LispError::expected_type(DataObject::variant_name_symbol())),
     };
 
-    let param = param.cdr();
     let value = param.car();
 
     Ok(return_from(name.clone(), value))
@@ -328,7 +326,7 @@ fn global_op_let(
     //   bodyn)
     let new_env = Environment::new(Some(env.clone()));
 
-    let car = param.car();
+    let (car, param) = param.shift();
     let mut bindings_iter = car.iter();
     while let Some(assignment) = bindings_iter.next() {
         let mut assignment_iter = assignment.iter();
@@ -346,8 +344,6 @@ fn global_op_let(
         new_env.insert_binding(name.clone(), value);
     }
 
-    let param = param.cdr();
-
     eval_progn_body(&new_env, param)
 }
 
@@ -363,6 +359,24 @@ fn global_op_progn(
     //   bodyn)
 
     eval_progn_body(env, param)
+}
+
+fn global_op_if(
+    env: &Environment,
+    _symbol: &str,
+    param: Container,
+) -> Result<Container, LispError> {
+    // (if test then [else])
+
+    let (test, param) = param.shift();
+    let (then, param) = param.shift();
+    let (els, _) = param.shift();
+
+    if !test.is_nil() {
+        eval_s_exp(env, &then)
+    } else {
+        eval_s_exp(env, &els)
+    }
 }
 
 pub fn plus(acc: &mut Container, other: &Container) -> Result<(), LispError> {
@@ -619,6 +633,34 @@ mod tests {
         assert!(y_binding.is_some());
         let y_val = y_binding.unwrap();
         assert!(matches!(*y_val.borrow(), DataObject::Number(2)));
+    }
+
+    #[test]
+    fn test_if() {
+        let mut dut = LispInterpreter::new(Environment::new_root());
+        let ast = cons(
+            symbol("if".to_string()),
+            cons(
+                symbol("t".to_string()),
+                cons(number(1), cons(number(2), nil())),
+            ),
+        );
+
+        ast.visit(&mut dut).unwrap();
+        assert!(dut.result.is_some());
+        let result = dut.result.as_ref().unwrap();
+        assert!(matches!(*result.borrow(), DataObject::Number(1)));
+
+        // Test with false condition
+        let ast = cons(
+            symbol("if".to_string()),
+            cons(nil(), cons(number(1), cons(number(2), nil()))),
+        );
+
+        ast.visit(&mut dut).unwrap();
+        assert!(dut.result.is_some());
+        let result = dut.result.unwrap();
+        assert!(matches!(*result.borrow(), DataObject::Number(2)));
     }
 
     #[test]
