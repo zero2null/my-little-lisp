@@ -1,8 +1,6 @@
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
-use crate::ast::{
-    self, AstVisitor, Container, ContainerIter, DataObject, nil, number, return_from, text,
-};
+use crate::ast::{self, AstVisitor, Container, DataObject, nil, number, return_from, text};
 
 #[derive(Debug)]
 pub enum ErrorType {
@@ -164,7 +162,7 @@ pub fn eval_s_exp(env: &Environment, param: &Container) -> Result<Container, Lis
 
 fn eval_progn_body(env: &Environment, param: Container) -> Result<Container, LispError> {
     let mut result = None;
-    let mut body_iter = ContainerIter::new(param);
+    let mut body_iter = param.iter();
     loop {
         match body_iter.next() {
             Some(expr) => {
@@ -186,8 +184,9 @@ fn eval_progn_body(env: &Environment, param: Container) -> Result<Container, Lis
 }
 
 fn global_op_plus(env: &Environment, param: Container) -> Result<Container, LispError> {
-    let result =
-        ContainerIter::new(param).fold(Ok(number(0)), |mut acc, item| match *item.borrow() {
+    let result = param
+        .iter()
+        .fold(Ok(number(0)), |mut acc, item| match *item.borrow() {
             DataObject::Number(_) => {
                 plus(&mut acc.as_mut().unwrap(), &item)?;
                 acc
@@ -263,8 +262,9 @@ fn global_op_defun(
     let runner = move |env: &Environment, _symbol: &str, param_values: Container| {
         let fun_env = Environment::new(Some(env.clone()));
 
-        ContainerIter::new(args.clone())
-            .zip(ContainerIter::new(param_values))
+        args.clone()
+            .iter()
+            .zip(param_values.iter())
             .for_each(|(n, v)| {
                 let a = n.borrow();
                 match std::ops::Deref::deref(&a) {
@@ -328,9 +328,9 @@ fn global_op_let(
     let new_env = Environment::new(Some(env.clone()));
 
     let car = param.car();
-    let mut bindings_iter = ContainerIter::new(car);
+    let mut bindings_iter = car.iter();
     while let Some(assignment) = bindings_iter.next() {
-        let mut assignment_iter = ContainerIter::new(assignment);
+        let mut assignment_iter = assignment.iter();
         let name = assignment_iter
             .next()
             .ok_or(LispError::expected_type(DataObject::variant_name_symbol()))?;

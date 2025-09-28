@@ -189,6 +189,10 @@ impl Container {
             DataObject::ReturnFrom(_, _) => false,
         }
     }
+
+    pub fn iter(self) -> ContainerIter {
+        ContainerIter::new(self)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
