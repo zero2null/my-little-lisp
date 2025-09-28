@@ -7,6 +7,7 @@ use crate::ast::{
 #[derive(Debug)]
 pub enum ErrorType {
     ExpectedType(&'static str),
+    ExpectedExpression(),
     FunctionNotFound(String),
     BindingNotFound(String),
     FooBar,
@@ -22,6 +23,12 @@ impl LispError {
     fn expected_type(expected: &'static str) -> LispError {
         LispError {
             _typ: ErrorType::ExpectedType(expected),
+        }
+    }
+
+    fn expected_expression() -> LispError {
+        LispError {
+            _typ: ErrorType::ExpectedExpression(),
         }
     }
 
@@ -79,6 +86,7 @@ impl Environment {
         ret.insert_function("defvar".to_string(), Rc::new(global_op_defvar));
         ret.insert_function("defun".to_string(), Rc::new(global_op_defun));
         ret.insert_function("return-from".to_string(), Rc::new(global_op_return_from));
+        ret.insert_function("let".to_string(), Rc::new(global_op_let));
         ret
     }
 
@@ -151,6 +159,29 @@ pub fn eval_s_exp(env: &Environment, param: &Container) -> Result<Container, Lis
         None => Err(LispError::interpreter_error(
             "eval_s_exp did not produce an result",
         )),
+    }
+}
+
+fn eval_progn_body(env: &Environment, param: Container) -> Result<Container, LispError> {
+    let mut result = None;
+    let mut body_iter = ContainerIter::new(param);
+    loop {
+        match body_iter.next() {
+            Some(expr) => {
+                result = Some(eval_s_exp(env, &expr)?);
+                if matches!(
+                    *result.as_ref().unwrap().borrow(),
+                    DataObject::ReturnFrom(_, _)
+                ) {
+                    break;
+                }
+            }
+            None => break,
+        }
+    }
+    match result {
+        Some(r) => Ok(r),
+        None => Ok(nil()),
     }
 }
 
@@ -271,14 +302,52 @@ fn global_op_return_from(
     let car = param.car();
     let a = car.borrow();
     let name = match std::ops::Deref::deref(&a) {
-        DataObject::Symbol(sym) => sym.clone(),
+        DataObject::Symbol(sym) => sym,
         _ => return Err(LispError::expected_type(DataObject::variant_name_symbol())),
     };
 
     let param = param.cdr();
     let value = param.car();
 
-    Ok(return_from(name, value))
+    Ok(return_from(name.clone(), value))
+}
+
+fn global_op_let(
+    env: &Environment,
+    _symbol: &str,
+    param: Container,
+) -> Result<Container, LispError> {
+    // (let ((var1 value1)
+    //       (var2 value2)
+    //       ...
+    //       (varm valuem))
+    //   body1
+    //   body2
+    //   ...
+    //   bodyn)
+    let new_env = Environment::new(Some(env.clone()));
+
+    let car = param.car();
+    let mut bindings_iter = ContainerIter::new(car);
+    while let Some(assignment) = bindings_iter.next() {
+        let mut assignment_iter = ContainerIter::new(assignment);
+        let name = assignment_iter
+            .next()
+            .ok_or(LispError::expected_type(DataObject::variant_name_symbol()))?;
+        let a = name.borrow();
+        let name = match std::ops::Deref::deref(&a) {
+            DataObject::Symbol(sym) => sym,
+            _ => return Err(LispError::expected_type(DataObject::variant_name_symbol())),
+        };
+        let value = assignment_iter
+            .next()
+            .ok_or(LispError::expected_expression())?;
+        new_env.insert_binding(name.clone(), value);
+    }
+
+    let param = param.cdr();
+
+    eval_progn_body(&new_env, param)
 }
 
 pub fn plus(acc: &mut Container, other: &Container) -> Result<(), LispError> {
