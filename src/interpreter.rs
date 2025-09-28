@@ -85,6 +85,7 @@ impl Environment {
         ret.insert_function("defun".to_string(), Rc::new(global_op_defun));
         ret.insert_function("return-from".to_string(), Rc::new(global_op_return_from));
         ret.insert_function("let".to_string(), Rc::new(global_op_let));
+        ret.insert_function("progn".to_string(), Rc::new(global_op_progn));
         ret
     }
 
@@ -350,6 +351,20 @@ fn global_op_let(
     eval_progn_body(&new_env, param)
 }
 
+fn global_op_progn(
+    env: &Environment,
+    _symbol: &str,
+    param: Container,
+) -> Result<Container, LispError> {
+    // (progn
+    //   body1
+    //   body2
+    //   ...
+    //   bodyn)
+
+    eval_progn_body(env, param)
+}
+
 pub fn plus(acc: &mut Container, other: &Container) -> Result<(), LispError> {
     let mut a = acc.borrow_mut();
     match std::ops::DerefMut::deref_mut(&mut a) {
@@ -557,6 +572,53 @@ mod tests {
         let test_ast = cons(symbol("test-fun".to_string()), nil());
         let result = eval_s_exp(&env, &test_ast).unwrap();
         assert!(matches!(*result.borrow(), DataObject::Number(42)));
+    }
+
+    #[test]
+    fn test_progn() {
+        let mut dut = LispInterpreter::new(Environment::new_root());
+        let ast = cons(
+            symbol("progn".to_string()),
+            cons(
+                cons(
+                    symbol("defvar".to_string()),
+                    cons(symbol("x".to_string()), cons(number(1), nil())),
+                ),
+                cons(
+                    cons(
+                        symbol("defvar".to_string()),
+                        cons(symbol("y".to_string()), cons(number(2), nil())),
+                    ),
+                    cons(
+                        cons(
+                            symbol("+".to_string()),
+                            cons(
+                                symbol("x".to_string()),
+                                cons(symbol("y".to_string()), nil()),
+                            ),
+                        ),
+                        nil(),
+                    ),
+                ),
+            ),
+        );
+
+        ast.visit(&mut dut).unwrap();
+        assert!(dut.result.is_some());
+        let result = dut.result.unwrap();
+        assert!(matches!(*result.borrow(), DataObject::Number(3)));
+
+        // Verify the bindings were created
+        let env = dut.environment;
+        let x_binding = env.get_binding("x");
+        assert!(x_binding.is_some());
+        let x_val = x_binding.unwrap();
+        assert!(matches!(*x_val.borrow(), DataObject::Number(1)));
+
+        let y_binding = env.get_binding("y");
+        assert!(y_binding.is_some());
+        let y_val = y_binding.unwrap();
+        assert!(matches!(*y_val.borrow(), DataObject::Number(2)));
     }
 
     #[test]
