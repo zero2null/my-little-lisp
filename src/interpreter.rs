@@ -1,11 +1,12 @@
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
-use crate::ast::{self, AstVisitor, Container, DataObject, nil, number, return_from, text};
+use crate::ast::{self, AstVisitor, Container, DataObject, nil, number, return_from, symbol, text};
 
 #[derive(Debug)]
 pub enum ErrorType {
     ExpectedType(&'static str),
     ExpectedExpression(),
+    ExpectedParamerter(),
     FunctionNotFound(String),
     BindingNotFound(String),
     FooBar,
@@ -27,6 +28,12 @@ impl LispError {
     fn expected_expression() -> LispError {
         LispError {
             _typ: ErrorType::ExpectedExpression(),
+        }
+    }
+
+    fn expected_parameter() -> LispError {
+        LispError {
+            _typ: ErrorType::ExpectedParamerter(),
         }
     }
 
@@ -81,12 +88,23 @@ impl Environment {
             "+".to_string(),
             Rc::new(|env, _namen, args| global_op_plus(env, args)),
         );
+        ret.insert_function(
+            "<".to_string(),
+            Rc::new(|env, symbol, args| global_op_comparisons(env, symbol, args, lt)),
+        );
+        ret.insert_function(
+            ">".to_string(),
+            Rc::new(|env, symbol, args| global_op_comparisons(env, symbol, args, gt)),
+        );
         ret.insert_function("defvar".to_string(), Rc::new(global_op_defvar));
         ret.insert_function("defun".to_string(), Rc::new(global_op_defun));
         ret.insert_function("return-from".to_string(), Rc::new(global_op_return_from));
         ret.insert_function("let".to_string(), Rc::new(global_op_let));
         ret.insert_function("progn".to_string(), Rc::new(global_op_progn));
         ret.insert_function("if".to_string(), Rc::new(global_op_if));
+        ret.insert_function("loop".to_string(), Rc::new(global_op_loop));
+
+        ret.insert_binding("t".to_string(), symbol("t".to_string()));
         ret
     }
 
@@ -162,9 +180,9 @@ pub fn eval_s_exp(env: &Environment, param: &Container) -> Result<Container, Lis
     }
 }
 
-fn eval_progn_body(env: &Environment, param: Container) -> Result<Container, LispError> {
+fn eval_progn_body(env: &Environment, param: &Container) -> Result<Container, LispError> {
     let mut result = None;
-    let mut body_iter = param.iter();
+    let mut body_iter = param.clone().iter();
     loop {
         match body_iter.next() {
             Some(expr) => {
@@ -208,12 +226,63 @@ fn global_op_plus(env: &Environment, param: Container) -> Result<Container, Lisp
     return result;
 }
 
+fn global_op_comparisons(
+    env: &Environment,
+    _symbol: &str,
+    param: Container,
+    op: fn(&Container, &Container) -> Result<bool, LispError>,
+) -> Result<Container, LispError> {
+    let mut iter = param.iter();
+    let mut a = iter.next().ok_or_else(|| LispError::expected_parameter())?;
+    a = eval_s_exp(env, &a)?;
+    let mut b = iter.next().ok_or_else(|| LispError::expected_parameter())?;
+    b = eval_s_exp(env, &b)?;
+    let mut result = true;
+    loop {
+        // result = result && less(&a, &b)?;
+        result = result && op(&a, &b)?;
+        a = b;
+        if !result {
+            break;
+        }
+        b = match iter.next() {
+            Some(next) => next,
+            None => {
+                break;
+            }
+        };
+
+        b = eval_s_exp(env, &b)?;
+    }
+
+    Ok(if result { number(1) } else { nil() })
+}
+
+fn lt(a: &Container, b: &Container) -> Result<bool, LispError> {
+    match *a.borrow() {
+        DataObject::Number(anr) => match *b.borrow() {
+            DataObject::Number(bnr) => Ok(anr < bnr),
+            _ => Err(LispError::expected_type(DataObject::variant_name_number())),
+        },
+        _ => Err(LispError::expected_type(DataObject::variant_name_number())),
+    }
+}
+
+fn gt(a: &Container, b: &Container) -> Result<bool, LispError> {
+    match *a.borrow() {
+        DataObject::Number(anr) => match *b.borrow() {
+            DataObject::Number(bnr) => Ok(anr > bnr),
+            _ => Err(LispError::expected_type(DataObject::variant_name_number())),
+        },
+        _ => Err(LispError::expected_type(DataObject::variant_name_number())),
+    }
+}
+
 fn global_op_defvar(
     env: &Environment,
     _symbol: &str,
     param: Container,
 ) -> Result<Container, LispError> {
-    // (defvar name optional-init-value)
     let car = param.car();
     let a = car.borrow();
     let name = match std::ops::Deref::deref(&a) {
@@ -221,7 +290,7 @@ fn global_op_defvar(
         _ => return Err(LispError::expected_type(DataObject::variant_name_symbol())),
     };
 
-    let init_val = param.cdr().car();
+    let init_val = eval_s_exp(env, &param.cdr().car())?;
 
     env.insert_binding(name, init_val.clone());
 
@@ -273,7 +342,7 @@ fn global_op_defun(
                 }
             });
 
-        let result = eval_s_exp(&fun_env, &body).unwrap();
+        let result = eval_s_exp(&fun_env, &body)?;
         let clone = result.clone();
         let a = result.borrow();
         let result: Result<Container, LispError> = match std::ops::Deref::deref(&a) {
@@ -295,7 +364,7 @@ fn global_op_defun(
 }
 
 fn global_op_return_from(
-    _env: &Environment,
+    env: &Environment,
     _symbol: &str,
     param: Container,
 ) -> Result<Container, LispError> {
@@ -306,7 +375,7 @@ fn global_op_return_from(
         _ => return Err(LispError::expected_type(DataObject::variant_name_symbol())),
     };
 
-    let value = param.car();
+    let value = eval_s_exp(&env, &param.car())?;
 
     Ok(return_from(name.clone(), value))
 }
@@ -344,7 +413,7 @@ fn global_op_let(
         new_env.insert_binding(name.clone(), value);
     }
 
-    eval_progn_body(&new_env, param)
+    eval_progn_body(&new_env, &param)
 }
 
 fn global_op_progn(
@@ -358,7 +427,7 @@ fn global_op_progn(
     //   ...
     //   bodyn)
 
-    eval_progn_body(env, param)
+    eval_progn_body(env, &param)
 }
 
 fn global_op_if(
@@ -370,16 +439,59 @@ fn global_op_if(
 
     let (test, param) = param.shift();
     let (then, param) = param.shift();
-    let (els, _) = param.shift();
+    // let (els, _) = param.shift();
 
-    if !test.is_nil() {
+    let test_result = eval_s_exp(&env, &test)?;
+
+    if !test_result.is_nil() {
         eval_s_exp(env, &then)
     } else {
-        eval_s_exp(env, &els)
+        if param.is_cons() {
+            let (els, _) = param.shift();
+            eval_s_exp(env, &els)
+        } else {
+            Ok(nil())
+        }
     }
 }
 
-pub fn plus(acc: &mut Container, other: &Container) -> Result<(), LispError> {
+fn global_op_loop(
+    env: &Environment,
+    _symbol: &str,
+    param: Container,
+) -> Result<Container, LispError> {
+    // (if test then [else])
+
+    enum Break {
+        No,
+        Own(Container),
+        Outer,
+    }
+
+    loop {
+        let result = eval_progn_body(env, &param)?;
+        let shall_break = {
+            let a = result.borrow();
+            match std::ops::Deref::deref(&a) {
+                DataObject::ReturnFrom(name, value) => {
+                    if name == _symbol {
+                        Break::Own(value.clone())
+                    } else {
+                        Break::Outer
+                    }
+                }
+                _ => Break::No,
+            }
+        };
+        match shall_break {
+            Break::Own(container) => break Ok(eval_s_exp(env, &container)?),
+            Break::Outer => break Ok(result),
+            _ => {}
+        }
+    }
+}
+
+fn plus(acc: &mut Container, other: &Container) -> Result<(), LispError> {
     let mut a = acc.borrow_mut();
     match std::ops::DerefMut::deref_mut(&mut a) {
         DataObject::Number(acc_nr) => match *other.borrow() {
@@ -490,6 +602,31 @@ mod tests {
         assert!(dut.result.is_some());
         let result = dut.result.unwrap();
         assert!(matches!(*result.borrow(), DataObject::Number(3)))
+    }
+
+    #[test]
+    fn test_less() {
+        let mut dut = LispInterpreter::new(Environment::new_root());
+        let ast = cons(
+            symbol("<".to_string()),
+            cons(number(1), cons(number(2), nil())),
+        );
+
+        ast.visit(&mut dut).unwrap();
+        assert!(dut.result.is_some());
+        let result = dut.result.as_ref().unwrap();
+        assert!(!result.is_nil());
+
+        // Test with false condition
+        let ast = cons(
+            symbol("<".to_string()),
+            cons(number(2), cons(number(1), nil())),
+        );
+
+        ast.visit(&mut dut).unwrap();
+        assert!(dut.result.is_some());
+        let result = dut.result.unwrap();
+        assert!(result.is_nil());
     }
 
     #[test]
@@ -660,6 +797,93 @@ mod tests {
         ast.visit(&mut dut).unwrap();
         assert!(dut.result.is_some());
         let result = dut.result.unwrap();
+        assert!(matches!(*result.borrow(), DataObject::Number(2)));
+    }
+
+    #[test]
+    fn test_loop() {
+        let mut dut = LispInterpreter::new(Environment::new_root());
+        let ast = cons(
+            symbol("defun".to_string()),
+            cons(
+                symbol("count".to_string()),
+                cons(
+                    nil(),
+                    cons(
+                        cons(
+                            symbol("let".to_string()),
+                            cons(
+                                cons(cons(symbol("i".to_string()), cons(number(0), nil())), nil()),
+                                cons(
+                                    cons(
+                                        symbol("loop".to_string()),
+                                        cons(
+                                            cons(
+                                                symbol("if".to_string()),
+                                                cons(
+                                                    cons(
+                                                        symbol(">".to_string()),
+                                                        cons(
+                                                            symbol("i".to_string()),
+                                                            cons(number(1), nil()),
+                                                        ),
+                                                    ),
+                                                    cons(
+                                                        cons(
+                                                            symbol("return-from".to_string()),
+                                                            cons(
+                                                                symbol("count".to_string()),
+                                                                cons(
+                                                                    symbol("i".to_string()),
+                                                                    nil(),
+                                                                ),
+                                                            ),
+                                                        ),
+                                                        nil(),
+                                                    ),
+                                                ),
+                                            ),
+                                            cons(
+                                                cons(
+                                                    symbol("defvar".to_string()),
+                                                    cons(
+                                                        symbol("i".to_string()),
+                                                        cons(
+                                                            cons(
+                                                                symbol("+".to_string()),
+                                                                cons(
+                                                                    symbol("i".to_string()),
+                                                                    cons(number(1), nil()),
+                                                                ),
+                                                            ),
+                                                            nil(),
+                                                        ),
+                                                    ),
+                                                ),
+                                                nil(),
+                                            ),
+                                        ),
+                                    ),
+                                    nil(),
+                                ),
+                            ),
+                        ),
+                        nil(),
+                    ),
+                ),
+            ),
+        );
+
+        ast.visit(&mut dut).unwrap();
+
+        // Verify the function was defined
+        let env = dut.environment;
+        let fun = env.get_function("count");
+        assert!(fun.is_ok());
+
+        // Test the defined function
+        let test_ast = cons(symbol("count".to_string()), nil());
+        let result = eval_s_exp(&env, &test_ast).unwrap();
         assert!(matches!(*result.borrow(), DataObject::Number(2)));
     }
 

@@ -190,6 +190,18 @@ impl Container {
         }
     }
 
+    pub fn is_cons(&self) -> bool {
+        let a = self.borrow();
+        match std::ops::Deref::deref(&a) {
+            DataObject::Number(_) => false,
+            DataObject::Text(_) => false,
+            DataObject::Symbol(_) => false,
+            DataObject::Cons(_) => true,
+            DataObject::Nil => false,
+            DataObject::ReturnFrom(_, _) => false,
+        }
+    }
+
     pub fn iter(self) -> ContainerIter {
         ContainerIter::new(self)
     }
@@ -343,6 +355,33 @@ mod tests {
 
         let dut = Container::new(DataObject::Cons(Cons::nil()));
         assert!(dut.is_nil());
+    }
+
+    #[test]
+    fn test_container_is_cons() {
+        let dut = Container::new(DataObject::Number(1));
+        assert!(!dut.is_cons());
+
+        let dut = Container::new(DataObject::Text("test".to_string()));
+        assert!(!dut.is_cons());
+
+        let dut = Container::new(DataObject::Symbol("sym".to_string()));
+        assert!(!dut.is_cons());
+
+        let dut = Container::new(DataObject::Cons(Cons::new(
+            Container::new(DataObject::Number(1)),
+            Container::new(DataObject::Nil),
+        )));
+        assert!(dut.is_cons());
+
+        let dut = Container::new(DataObject::Nil);
+        assert!(!dut.is_cons());
+
+        let dut = Container::new(DataObject::ReturnFrom(
+            "sym".to_string(),
+            Container::new(DataObject::Nil),
+        ));
+        assert!(!dut.is_cons());
     }
 
     #[test]
