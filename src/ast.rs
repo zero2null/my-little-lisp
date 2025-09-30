@@ -228,6 +228,23 @@ impl Container {
     // }
 }
 
+impl From<Vec<Container>> for Container {
+    fn from(value: Vec<Container>) -> Self {
+        let mut iter = value.into_iter().peekable();
+        let head = cons(nil(), nil());
+        let mut current = head.clone();
+        while let Some(item) = iter.next() {
+            current.set_car(item.clone());
+            if let Some(_) = iter.peek() {
+                let new_cons = cons(nil(), nil());
+                current.set_cdr(new_cons.clone());
+                current = new_cons;
+            }
+        }
+        head
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Cons {
     car: Container,
@@ -392,5 +409,13 @@ mod tests {
         let expected = vec![number(1), nil(), number(3)];
         assert_eq!(result.len(), 3);
         assert_eq!(result, expected)
+    }
+
+    #[test]
+    fn test_blub() {
+        let ast_vec = vec![symbol("+".into()), number(1), number(2)];
+        let ast = Container::from(ast_vec);
+        let expected = cons(symbol("+".into()), cons(number(1), cons(number(2), nil())));
+        assert_eq!(ast, expected);
     }
 }
