@@ -1,6 +1,6 @@
 use std::iter::Peekable;
 
-use crate::ast::{Cons, Container, DataObject, nil, number, symbol, text};
+use crate::ast::{Cons, Container, DataObject, float, nil, number, symbol, text};
 use crate::scanner::Token;
 
 pub struct Parser<T>
@@ -49,6 +49,7 @@ where
         Token::Tick => todo!(),
         Token::Comma => todo!(),
         Token::Number(nr) => number(nr),
+        Token::Float(nr) => float(nr),
         Token::Text(txt) => text(txt),
         Token::Symbol(sym) => symbol(sym),
     }

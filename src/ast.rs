@@ -6,6 +6,7 @@ use std::{
 #[derive(Debug, PartialEq)]
 pub enum DataObject {
     Number(i64),
+    Float(f64),
     Text(String),
     Symbol(String),
     Cons(Cons),
@@ -52,6 +53,7 @@ impl DataObject {
     {
         match self {
             DataObject::Number(nr) => visitor.visit_number(*nr),
+            DataObject::Float(nr) => visitor.visit_float(*nr),
             DataObject::Text(text) => visitor.visit_text(text),
             DataObject::Symbol(sym) => visitor.visit_symbol(sym),
             DataObject::Cons(cons) => visitor.visit_cons(cons),
@@ -63,6 +65,7 @@ impl DataObject {
     pub fn variant_name(&self) -> &'static str {
         match self {
             DataObject::Number(_) => DataObject::variant_name_number(),
+            DataObject::Float(_) => DataObject::variant_name_float(),
             DataObject::Text(_) => DataObject::variant_name_text(),
             DataObject::Symbol(_) => DataObject::variant_name_symbol(),
             DataObject::Cons(_) => DataObject::variant_name_cons(),
@@ -73,6 +76,10 @@ impl DataObject {
 
     pub fn variant_name_number() -> &'static str {
         "Number"
+    }
+
+    pub fn variant_name_float() -> &'static str {
+        "Float"
     }
 
     pub fn variant_name_text() -> &'static str {
@@ -182,6 +189,7 @@ impl Container {
         let a = self.borrow();
         match std::ops::Deref::deref(&a) {
             DataObject::Number(_) => false,
+            DataObject::Float(_) => false,
             DataObject::Text(_) => false,
             DataObject::Symbol(_) => false,
             DataObject::Cons(c) => c.is_nil(),
@@ -194,6 +202,7 @@ impl Container {
         let a = self.borrow();
         match std::ops::Deref::deref(&a) {
             DataObject::Number(_) => false,
+            DataObject::Float(_) => false,
             DataObject::Text(_) => false,
             DataObject::Symbol(_) => false,
             DataObject::Cons(_) => true,
@@ -287,6 +296,7 @@ impl Cons {
 pub trait AstVisitor {
     type Error;
     fn visit_number(&mut self, nr: i64) -> Result<(), Self::Error>;
+    fn visit_float(&mut self, nr: f64) -> Result<(), Self::Error>;
     fn visit_text(&mut self, text: &str) -> Result<(), Self::Error>;
     fn visit_symbol(&mut self, sym: &str) -> Result<(), Self::Error>;
     fn visit_cons(&mut self, cons: &Cons) -> Result<(), Self::Error>;
@@ -300,6 +310,10 @@ pub fn nil() -> Container {
 
 pub fn number(nr: i64) -> Container {
     Container::new(DataObject::Number(nr))
+}
+
+pub fn float(nr: f64) -> Container {
+    Container::new(DataObject::Float(nr))
 }
 
 pub fn text(txt: String) -> Container {

@@ -7,6 +7,7 @@ pub enum Token {
     Tick,
     Comma,
     Number(i64),
+    Float(f64),
     Text(String),
     Symbol(String),
 }
@@ -38,30 +39,72 @@ fn c_to_i(c: char) -> Option<i64> {
     c.to_digit(10).map(|x| x as i64)
 }
 
-fn consume_number<IT>(iter: &mut Peekable<IT>) -> Result<i64, ScannerError>
+fn consume_number<IT>(iter: &mut Peekable<IT>) -> Result<Token, ScannerError>
 where
     IT: Iterator<Item = char>,
 {
-    let mut num: i64 = 0;
-    loop {
-        match iter.peek() {
-            Some(nr) if nr >= &'0' && nr <= &'9' => {
-                let c = *nr;
-                iter.next();
-                num = num * 10 + c_to_i(c).unwrap();
-            }
-            Some(' ') | Some('\n') => {
-                iter.next();
-                return Ok(num);
-            }
-            Some(_) => {
-                return Ok(num);
-            }
-            None => {
-                return Ok(num);
+    enum Numeric {
+        Integer(i64),
+        Float(f64),
+    }
+
+    let mut num: Numeric = Numeric::Integer(0);
+    let mut correction: i32 = 0;
+    let x = loop {
+        num = match num {
+            Numeric::Integer(inum) => match iter.peek() {
+                Some(nr) if nr >= &'0' && nr <= &'9' => {
+                    let c = *nr;
+                    iter.next();
+                    let num = inum * 10 + c_to_i(c).unwrap();
+                    Numeric::Integer(num)
+                }
+                Some('.') => {
+                    iter.next();
+                    Numeric::Float(inum as f64)
+                }
+                Some(' ') | Some(')') | Some('\n') => {
+                    // iter.next();
+                    break num;
+                }
+                Some(_) => todo!(),
+
+                None => break num,
+            },
+            Numeric::Float(fnum) => match iter.peek() {
+                Some(nr) if nr >= &'0' && nr <= &'9' => {
+                    let c = *nr;
+                    iter.next();
+                    let fnum = fnum * 10.0 + (c_to_i(c).unwrap() as f64);
+                    correction += 1;
+                    Numeric::Float(fnum)
+                }
+                Some('.') => {
+                    todo!("Float number, already past one decimal point... need error reporting")
+                }
+                Some(' ') | Some(')') | Some('\n') => {
+                    // iter.next();
+                    break num;
+                }
+                Some(_) => todo!(),
+                None => {
+                    break num;
+                }
+            },
+        };
+    };
+    let x = match x {
+        Numeric::Integer(inum) => Ok(Token::Number(inum)),
+        Numeric::Float(fnum) => {
+            if correction > 0 {
+                let divisor = 10.0_f64.powi(correction);
+                Ok(Token::Float(fnum / divisor as f64))
+            } else {
+                todo!("Is this an error to write '2.'?")
             }
         }
-    }
+    };
+    x
 }
 
 fn consume_text<IT>(iter: &mut Peekable<IT>) -> Result<String, ScannerError>
@@ -138,16 +181,23 @@ where
                     return Some(Token::Comma);
                 }
                 nr if *nr >= '0' && *nr <= '9' => {
-                    return Some(Token::Number(consume_number(&mut self.src).unwrap()));
+                    return Some(consume_number(&mut self.src).unwrap());
                 }
                 '-' => {
                     self.src.next();
                     match self.src.peek() {
                         Some(itm) => {
                             if *itm >= '0' && *itm <= '9' {
-                                return Some(Token::Number(
-                                    -1 * consume_number(&mut self.src).unwrap(),
-                                ));
+                                let num = consume_number(&mut self.src).unwrap();
+                                match num {
+                                    Token::Number(inr) => {
+                                        return Some(Token::Number(-1 * inr));
+                                    }
+                                    Token::Float(fnr) => {
+                                        return Some(Token::Float(-1.0 * fnr));
+                                    }
+                                    _ => todo!(),
+                                }
                             } else {
                                 let buf = String::from("-");
                                 return Some(Token::Symbol(
@@ -213,6 +263,17 @@ mod tests {
         do_test_scanner("0", vec![Token::Number(0)]);
         do_test_scanner("-123", vec![Token::Number(-123)]);
         do_test_scanner("123 -123", vec![Token::Number(123), Token::Number(-123)]);
+    }
+
+    #[test]
+    fn test_scanner_float() {
+        do_test_scanner("123.456", vec![Token::Float(123.456)]);
+        do_test_scanner("0.0", vec![Token::Float(0.0)]);
+        do_test_scanner("-123.0", vec![Token::Float(-123.0)]);
+        do_test_scanner(
+            "123.0 -123.456",
+            vec![Token::Float(123.0), Token::Float(-123.456)],
+        );
     }
 
     #[test]

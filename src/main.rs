@@ -4,6 +4,7 @@ use my_little_lisp::{
     interpreter::{Environment, eval_s_exp},
     parser::Parser,
     scanner::Scanner,
+    serializer::LispSerializer,
 };
 
 fn main() {
@@ -19,7 +20,13 @@ fn main() {
 
     let cnt = parser
         .map(|x| {
-            println!("AST: {:?}", x);
+            let buf: Vec<u8> = Vec::new();
+            let mut dut = LispSerializer::new(buf, true);
+            x.visit(&mut dut).unwrap();
+            let buf = dut.get_writer();
+            let ascii = String::from_utf8_lossy(&buf);
+            println!("{}", ascii);
+
             x
         })
         .map(|x| {

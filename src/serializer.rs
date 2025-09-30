@@ -61,6 +61,11 @@ where
         Ok(())
     }
 
+    fn visit_float(&mut self, nr: f64) -> Result<(), Self::Error> {
+        self.writer.write_fmt(format_args!("{}", nr))?;
+        Ok(())
+    }
+
     fn visit_text(&mut self, text: &str) -> Result<(), Self::Error> {
         self.writer.write_fmt(format_args!("\"{}\"", &text))?;
         Ok(())

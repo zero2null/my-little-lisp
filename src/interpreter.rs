@@ -1,6 +1,8 @@
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
-use crate::ast::{self, AstVisitor, Container, DataObject, nil, number, return_from, symbol, text};
+use crate::ast::{
+    self, AstVisitor, Container, DataObject, float, nil, number, return_from, symbol, text,
+};
 
 #[derive(Debug)]
 pub enum ErrorType {
@@ -207,7 +209,7 @@ fn global_op_plus(env: &Environment, param: Container) -> Result<Container, Lisp
     let result = param
         .iter()
         .fold(Ok(number(0)), |mut acc, item| match *item.borrow() {
-            DataObject::Number(_) => {
+            DataObject::Number(_) | DataObject::Float(_) => {
                 plus(&mut acc.as_mut().unwrap(), &item)?;
                 acc
             }
@@ -262,7 +264,13 @@ fn lt(a: &Container, b: &Container) -> Result<bool, LispError> {
     match *a.borrow() {
         DataObject::Number(anr) => match *b.borrow() {
             DataObject::Number(bnr) => Ok(anr < bnr),
+            DataObject::Float(bnr) => Ok((anr as f64) < bnr),
             _ => Err(LispError::expected_type(DataObject::variant_name_number())),
+        },
+        DataObject::Float(anr) => match *b.borrow() {
+            DataObject::Number(bnr) => Ok(anr < (bnr as f64)),
+            DataObject::Float(bnr) => Ok(anr < bnr),
+            _ => Err(LispError::expected_type(DataObject::variant_name_float())),
         },
         _ => Err(LispError::expected_type(DataObject::variant_name_number())),
     }
@@ -272,7 +280,13 @@ fn gt(a: &Container, b: &Container) -> Result<bool, LispError> {
     match *a.borrow() {
         DataObject::Number(anr) => match *b.borrow() {
             DataObject::Number(bnr) => Ok(anr > bnr),
+            DataObject::Float(bnr) => Ok((anr as f64) > bnr),
             _ => Err(LispError::expected_type(DataObject::variant_name_number())),
+        },
+        DataObject::Float(anr) => match *b.borrow() {
+            DataObject::Number(bnr) => Ok(anr > (bnr as f64)),
+            DataObject::Float(bnr) => Ok(anr > bnr),
+            _ => Err(LispError::expected_type(DataObject::variant_name_float())),
         },
         _ => Err(LispError::expected_type(DataObject::variant_name_number())),
     }
@@ -499,6 +513,21 @@ fn plus(acc: &mut Container, other: &Container) -> Result<(), LispError> {
                 *acc_nr = *acc_nr + other_nr;
                 Ok(())
             }
+            DataObject::Float(other_nr) => {
+                *a = DataObject::Float((*acc_nr as f64) + other_nr);
+                Ok(())
+            }
+            _ => Err(LispError::expected_type(DataObject::variant_name_number())),
+        },
+        DataObject::Float(acc_nr) => match *other.borrow() {
+            DataObject::Number(other_nr) => {
+                *acc_nr += other_nr as f64;
+                Ok(())
+            }
+            DataObject::Float(other_nr) => {
+                *acc_nr += other_nr;
+                Ok(())
+            }
             _ => Err(LispError::expected_type(DataObject::variant_name_number())),
         },
         _ => Err(LispError::expected_type(DataObject::variant_name_number())),
@@ -509,6 +538,11 @@ impl AstVisitor for LispInterpreter {
     type Error = LispError;
     fn visit_number(&mut self, nr: i64) -> Result<(), Self::Error> {
         self.result = Some(number(nr));
+        Ok(())
+    }
+
+    fn visit_float(&mut self, nr: f64) -> Result<(), Self::Error> {
+        self.result = Some(float(nr));
         Ok(())
     }
 
@@ -621,6 +655,81 @@ mod tests {
         let ast = cons(
             symbol("<".to_string()),
             cons(number(2), cons(number(1), nil())),
+        );
+
+        ast.visit(&mut dut).unwrap();
+        assert!(dut.result.is_some());
+        let result = dut.result.unwrap();
+        assert!(result.is_nil());
+    }
+
+    #[test]
+    fn test_less_number_float() {
+        let mut dut = LispInterpreter::new(Environment::new_root());
+        let ast = cons(
+            symbol("<".to_string()),
+            cons(number(1), cons(float(2.0), nil())),
+        );
+
+        ast.visit(&mut dut).unwrap();
+        assert!(dut.result.is_some());
+        let result = dut.result.as_ref().unwrap();
+        assert!(!result.is_nil());
+
+        // Test with false condition
+        let ast = cons(
+            symbol("<".to_string()),
+            cons(float(2.0), cons(number(1), nil())),
+        );
+
+        ast.visit(&mut dut).unwrap();
+        assert!(dut.result.is_some());
+        let result = dut.result.unwrap();
+        assert!(result.is_nil());
+    }
+
+    #[test]
+    fn test_greater() {
+        let mut dut = LispInterpreter::new(Environment::new_root());
+        let ast = cons(
+            symbol(">".to_string()),
+            cons(number(2), cons(number(1), nil())),
+        );
+
+        ast.visit(&mut dut).unwrap();
+        assert!(dut.result.is_some());
+        let result = dut.result.as_ref().unwrap();
+        assert!(!result.is_nil());
+
+        // Test with false condition
+        let ast = cons(
+            symbol(">".to_string()),
+            cons(number(1), cons(number(2), nil())),
+        );
+
+        ast.visit(&mut dut).unwrap();
+        assert!(dut.result.is_some());
+        let result = dut.result.unwrap();
+        assert!(result.is_nil());
+    }
+
+    #[test]
+    fn test_greater_number_float() {
+        let mut dut = LispInterpreter::new(Environment::new_root());
+        let ast = cons(
+            symbol(">".to_string()),
+            cons(float(2.0), cons(number(1), nil())),
+        );
+
+        ast.visit(&mut dut).unwrap();
+        assert!(dut.result.is_some());
+        let result = dut.result.as_ref().unwrap();
+        assert!(!result.is_nil());
+
+        // Test with false condition
+        let ast = cons(
+            symbol(">".to_string()),
+            cons(number(1), cons(float(2.0), nil())),
         );
 
         ast.visit(&mut dut).unwrap();
@@ -894,6 +1003,15 @@ mod tests {
         let result = plus(&mut a, &b);
         assert!(result.is_ok());
         assert_eq!(a, number(30));
+    }
+
+    #[test]
+    fn test_plus_number_float() {
+        let mut a = number(10);
+        let b = float(20.5);
+        let result = plus(&mut a, &b);
+        assert!(result.is_ok());
+        assert_eq!(a, float(30.5));
     }
 
     #[test]
