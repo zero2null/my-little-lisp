@@ -641,10 +641,7 @@ mod tests {
     #[test]
     fn test_less() {
         let mut dut = LispInterpreter::new(Environment::new_root());
-        let ast = cons(
-            symbol("<".to_string()),
-            cons(number(1), cons(number(2), nil())),
-        );
+        let ast = Container::from(vec![symbol("<".into()), number(1), number(2)]);
 
         ast.visit(&mut dut).unwrap();
         assert!(dut.result.is_some());
@@ -652,10 +649,7 @@ mod tests {
         assert!(!result.is_nil());
 
         // Test with false condition
-        let ast = cons(
-            symbol("<".to_string()),
-            cons(number(2), cons(number(1), nil())),
-        );
+        let ast = Container::from(vec![symbol("<".into()), number(2), number(1)]);
 
         ast.visit(&mut dut).unwrap();
         assert!(dut.result.is_some());
@@ -666,10 +660,7 @@ mod tests {
     #[test]
     fn test_less_number_float() {
         let mut dut = LispInterpreter::new(Environment::new_root());
-        let ast = cons(
-            symbol("<".to_string()),
-            cons(number(1), cons(float(2.0), nil())),
-        );
+        let ast = Container::from(vec![symbol("<".into()), number(1), float(2.0)]);
 
         ast.visit(&mut dut).unwrap();
         assert!(dut.result.is_some());
@@ -677,10 +668,7 @@ mod tests {
         assert!(!result.is_nil());
 
         // Test with false condition
-        let ast = cons(
-            symbol("<".to_string()),
-            cons(float(2.0), cons(number(1), nil())),
-        );
+        let ast = Container::from(vec![symbol("<".into()), float(2.0), number(1)]);
 
         ast.visit(&mut dut).unwrap();
         assert!(dut.result.is_some());
@@ -691,10 +679,7 @@ mod tests {
     #[test]
     fn test_greater() {
         let mut dut = LispInterpreter::new(Environment::new_root());
-        let ast = cons(
-            symbol(">".to_string()),
-            cons(number(2), cons(number(1), nil())),
-        );
+        let ast = Container::from(vec![symbol(">".into()), number(2), number(1)]);
 
         ast.visit(&mut dut).unwrap();
         assert!(dut.result.is_some());
@@ -702,10 +687,7 @@ mod tests {
         assert!(!result.is_nil());
 
         // Test with false condition
-        let ast = cons(
-            symbol(">".to_string()),
-            cons(number(1), cons(number(2), nil())),
-        );
+        let ast = Container::from(vec![symbol(">".into()), number(1), number(2)]);
 
         ast.visit(&mut dut).unwrap();
         assert!(dut.result.is_some());
@@ -716,10 +698,7 @@ mod tests {
     #[test]
     fn test_greater_number_float() {
         let mut dut = LispInterpreter::new(Environment::new_root());
-        let ast = cons(
-            symbol(">".to_string()),
-            cons(float(2.0), cons(number(1), nil())),
-        );
+        let ast = Container::from(vec![symbol(">".to_string()), float(2.0), number(1)]);
 
         ast.visit(&mut dut).unwrap();
         assert!(dut.result.is_some());
@@ -727,10 +706,7 @@ mod tests {
         assert!(!result.is_nil());
 
         // Test with false condition
-        let ast = cons(
-            symbol(">".to_string()),
-            cons(number(1), cons(float(2.0), nil())),
-        );
+        let ast = Container::from(vec![symbol(">".to_string()), number(1), float(2.0)]);
 
         ast.visit(&mut dut).unwrap();
         assert!(dut.result.is_some());
@@ -741,10 +717,11 @@ mod tests {
     #[test]
     fn test_defvar() {
         let mut dut = LispInterpreter::new(Environment::new_root());
-        let ast = cons(
+        let ast = Container::from(vec![
             symbol("defvar".to_string()),
-            cons(symbol("x".to_string()), cons(number(42), nil())),
-        );
+            symbol("x".to_string()),
+            number(42),
+        ]);
 
         ast.visit(&mut dut).unwrap();
         assert!(dut.result.is_some());
@@ -762,28 +739,16 @@ mod tests {
     #[test]
     fn test_defun() {
         let mut dut = LispInterpreter::new(Environment::new_root());
-        let ast = cons(
+        let ast = Container::from(vec![
             symbol("defun".to_string()),
-            cons(
-                symbol("add".to_string()),
-                cons(
-                    cons(
-                        symbol("a".to_string()),
-                        cons(symbol("b".to_string()), nil()),
-                    ),
-                    cons(
-                        cons(
-                            symbol("+".to_string()),
-                            cons(
-                                symbol("a".to_string()),
-                                cons(symbol("b".to_string()), nil()),
-                            ),
-                        ),
-                        nil(),
-                    ),
-                ),
-            ),
-        );
+            symbol("add".to_string()),
+            Container::from(vec![symbol("a".to_string()), symbol("b".to_string())]),
+            Container::from(vec![
+                symbol("+".to_string()),
+                symbol("a".to_string()),
+                symbol("b".to_string()),
+            ]),
+        ]);
 
         ast.visit(&mut dut).unwrap();
 
@@ -793,10 +758,7 @@ mod tests {
         assert!(fun.is_ok());
 
         // Test the defined function
-        let test_ast = cons(
-            symbol("add".to_string()),
-            cons(number(1), cons(number(2), nil())),
-        );
+        let test_ast = Container::from(vec![symbol("add".to_string()), number(1), number(2)]);
         let result = eval_s_exp(&env, &test_ast).unwrap();
         assert!(matches!(*result.borrow(), DataObject::Number(3)));
     }
@@ -804,22 +766,16 @@ mod tests {
     #[test]
     fn test_return_from() {
         let mut dut = LispInterpreter::new(Environment::new_root());
-        let ast = cons(
+        let ast = Container::from(vec![
             symbol("defun".to_string()),
-            cons(
+            symbol("test-fun".to_string()),
+            nil(),
+            Container::from(vec![
+                symbol("return-from".to_string()),
                 symbol("test-fun".to_string()),
-                cons(
-                    nil(),
-                    cons(
-                        cons(
-                            symbol("return-from".to_string()),
-                            cons(symbol("test-fun".to_string()), cons(number(42), nil())),
-                        ),
-                        nil(),
-                    ),
-                ),
-            ),
-        );
+                number(42),
+            ]),
+        ]);
 
         ast.visit(&mut dut).unwrap();
 
@@ -837,31 +793,24 @@ mod tests {
     #[test]
     fn test_progn() {
         let mut dut = LispInterpreter::new(Environment::new_root());
-        let ast = cons(
+        let ast = Container::from(vec![
             symbol("progn".to_string()),
-            cons(
-                cons(
-                    symbol("defvar".to_string()),
-                    cons(symbol("x".to_string()), cons(number(1), nil())),
-                ),
-                cons(
-                    cons(
-                        symbol("defvar".to_string()),
-                        cons(symbol("y".to_string()), cons(number(2), nil())),
-                    ),
-                    cons(
-                        cons(
-                            symbol("+".to_string()),
-                            cons(
-                                symbol("x".to_string()),
-                                cons(symbol("y".to_string()), nil()),
-                            ),
-                        ),
-                        nil(),
-                    ),
-                ),
-            ),
-        );
+            Container::from(vec![
+                symbol("defvar".to_string()),
+                symbol("x".to_string()),
+                number(1),
+            ]),
+            Container::from(vec![
+                symbol("defvar".to_string()),
+                symbol("y".to_string()),
+                number(2),
+            ]),
+            Container::from(vec![
+                symbol("+".to_string()),
+                symbol("x".to_string()),
+                symbol("y".to_string()),
+            ]),
+        ]);
 
         ast.visit(&mut dut).unwrap();
         assert!(dut.result.is_some());
@@ -884,13 +833,12 @@ mod tests {
     #[test]
     fn test_if() {
         let mut dut = LispInterpreter::new(Environment::new_root());
-        let ast = cons(
+        let ast = Container::from(vec![
             symbol("if".to_string()),
-            cons(
-                symbol("t".to_string()),
-                cons(number(1), cons(number(2), nil())),
-            ),
-        );
+            symbol("t".to_string()),
+            number(1),
+            number(2),
+        ]);
 
         ast.visit(&mut dut).unwrap();
         assert!(dut.result.is_some());
@@ -912,76 +860,43 @@ mod tests {
     #[test]
     fn test_loop() {
         let mut dut = LispInterpreter::new(Environment::new_root());
-        let ast = cons(
+        let ast = Container::from(vec![
             symbol("defun".to_string()),
-            cons(
-                symbol("count".to_string()),
-                cons(
-                    nil(),
-                    cons(
-                        cons(
-                            symbol("let".to_string()),
-                            cons(
-                                cons(cons(symbol("i".to_string()), cons(number(0), nil())), nil()),
-                                cons(
-                                    cons(
-                                        symbol("loop".to_string()),
-                                        cons(
-                                            cons(
-                                                symbol("if".to_string()),
-                                                cons(
-                                                    cons(
-                                                        symbol(">".to_string()),
-                                                        cons(
-                                                            symbol("i".to_string()),
-                                                            cons(number(1), nil()),
-                                                        ),
-                                                    ),
-                                                    cons(
-                                                        cons(
-                                                            symbol("return-from".to_string()),
-                                                            cons(
-                                                                symbol("count".to_string()),
-                                                                cons(
-                                                                    symbol("i".to_string()),
-                                                                    nil(),
-                                                                ),
-                                                            ),
-                                                        ),
-                                                        nil(),
-                                                    ),
-                                                ),
-                                            ),
-                                            cons(
-                                                cons(
-                                                    symbol("defvar".to_string()),
-                                                    cons(
-                                                        symbol("i".to_string()),
-                                                        cons(
-                                                            cons(
-                                                                symbol("+".to_string()),
-                                                                cons(
-                                                                    symbol("i".to_string()),
-                                                                    cons(number(1), nil()),
-                                                                ),
-                                                            ),
-                                                            nil(),
-                                                        ),
-                                                    ),
-                                                ),
-                                                nil(),
-                                            ),
-                                        ),
-                                    ),
-                                    nil(),
-                                ),
-                            ),
-                        ),
-                        nil(),
-                    ),
-                ),
-            ),
-        );
+            symbol("count".to_string()),
+            nil(),
+            Container::from(vec![
+                symbol("let".to_string()),
+                Container::from(vec![Container::from(vec![
+                    symbol("i".to_string()),
+                    number(0),
+                ])]),
+                Container::from(vec![
+                    symbol("loop".to_string()),
+                    Container::from(vec![
+                        symbol("if".to_string()),
+                        Container::from(vec![
+                            symbol(">".to_string()),
+                            symbol("i".to_string()),
+                            number(1),
+                        ]),
+                        Container::from(vec![
+                            symbol("return-from".to_string()),
+                            symbol("count".to_string()),
+                            symbol("i".to_string()),
+                        ]),
+                    ]),
+                    Container::from(vec![
+                        symbol("defvar".to_string()),
+                        symbol("i".to_string()),
+                        Container::from(vec![
+                            symbol("+".to_string()),
+                            symbol("i".to_string()),
+                            number(1),
+                        ]),
+                    ]),
+                ]),
+            ]),
+        ]);
 
         ast.visit(&mut dut).unwrap();
 
