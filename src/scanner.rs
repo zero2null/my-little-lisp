@@ -53,7 +53,7 @@ where
     let x = loop {
         num = match num {
             Numeric::Integer(inum) => match iter.peek() {
-                Some(nr) if nr >= &'0' && nr <= &'9' => {
+                Some(nr) if (&'0'..=&'9').contains(&nr) => {
                     let c = *nr;
                     iter.next();
                     let num = inum * 10 + c_to_i(c).unwrap();
@@ -72,7 +72,7 @@ where
                 None => break num,
             },
             Numeric::Float(fnum) => match iter.peek() {
-                Some(nr) if nr >= &'0' && nr <= &'9' => {
+                Some(nr) if (&'0'..=&'9').contains(&nr) => {
                     let c = *nr;
                     iter.next();
                     let fnum = fnum * 10.0 + (c_to_i(c).unwrap() as f64);
@@ -93,18 +93,17 @@ where
             },
         };
     };
-    let x = match x {
+    match x {
         Numeric::Integer(inum) => Ok(Token::Number(inum)),
         Numeric::Float(fnum) => {
             if correction > 0 {
                 let divisor = 10.0_f64.powi(correction);
-                Ok(Token::Float(fnum / divisor as f64))
+                Ok(Token::Float(fnum / divisor))
             } else {
                 todo!("Is this an error to write '2.'?")
             }
         }
-    };
-    x
+    }
 }
 
 fn consume_text<IT>(iter: &mut Peekable<IT>) -> Result<String, ScannerError>
@@ -191,7 +190,7 @@ where
                                 let num = consume_number(&mut self.src).unwrap();
                                 match num {
                                     Token::Number(inr) => {
-                                        return Some(Token::Number(-1 * inr));
+                                        return Some(Token::Number(-inr));
                                     }
                                     Token::Float(fnr) => {
                                         return Some(Token::Float(-1.0 * fnr));

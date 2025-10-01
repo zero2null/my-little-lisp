@@ -244,7 +244,7 @@ impl From<Vec<Container>> for Container {
         let mut current = head.clone();
         while let Some(item) = iter.next() {
             current.set_car(item.clone());
-            if let Some(_) = iter.peek() {
+            if iter.peek().is_some() {
                 let new_cons = cons(nil(), nil());
                 current.set_cdr(new_cons.clone());
                 current = new_cons;

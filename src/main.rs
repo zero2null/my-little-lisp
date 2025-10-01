@@ -19,15 +19,13 @@ fn main() {
     let environment = Environment::new_root();
 
     let cnt = parser
-        .map(|x| {
+        .inspect(|x| {
             let buf: Vec<u8> = Vec::new();
             let mut dut = LispSerializer::new(buf, true);
             x.visit(&mut dut).unwrap();
             let buf = dut.get_writer();
             let ascii = String::from_utf8_lossy(&buf);
             println!("{}", ascii);
-
-            x
         })
         .map(|x| {
             let result = eval_s_exp(&environment, &x);

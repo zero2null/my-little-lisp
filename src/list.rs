@@ -55,12 +55,18 @@ impl<T> LinkedList<T> {
     }
 }
 
+impl<T> Default for LinkedList<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<'a, T> Iterator for LinkedListIterator<'a, T> {
     type Item = &'a T;
 
     fn next(&mut self) -> Option<Self::Item> {
         self.current.take().map(|node| {
-            self.current = node.next.as_mut().map(|x| x);
+            self.current = node.next.as_mut();
             &node.value
         })
     }

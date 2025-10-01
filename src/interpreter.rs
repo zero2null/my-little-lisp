@@ -1,8 +1,10 @@
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use std::{cell::RefCell, collections::HashMap, ops::ControlFlow, rc::Rc};
 
 use crate::ast::{
     self, AstVisitor, Container, DataObject, float, nil, number, return_from, symbol, text,
 };
+
+type SpecialFormFn = Rc<dyn Fn(&Environment, &str, Container) -> Result<Container, LispError>>;
 
 #[derive(Debug)]
 pub enum ErrorType {
@@ -66,8 +68,7 @@ impl LispError {
 
 struct EnvironmentInner {
     parent: Option<Environment>,
-    functions:
-        HashMap<String, Rc<dyn Fn(&Environment, &str, Container) -> Result<Container, LispError>>>,
+    functions: HashMap<String, SpecialFormFn>,
     bindings: HashMap<String, Container>,
 }
 
@@ -112,7 +113,7 @@ impl Environment {
 
     pub fn get_binding(&self, name: &str) -> Option<Container> {
         let inner = self.0.borrow();
-        inner.bindings.get(name).map(|x| x.clone()).or_else(|| {
+        inner.bindings.get(name).cloned().or_else(|| {
             inner
                 .parent
                 .as_ref()
@@ -124,11 +125,7 @@ impl Environment {
         self.0.borrow_mut().bindings.insert(name, value);
     }
 
-    pub fn get_function(
-        &self,
-        name: &str,
-    ) -> Result<Rc<dyn Fn(&Environment, &str, Container) -> Result<Container, LispError>>, LispError>
-    {
+    pub fn get_function(&self, name: &str) -> Result<SpecialFormFn, LispError> {
         let inner = self.0.borrow();
         match inner.functions.get(name) {
             Some(fun) => Ok(fun.clone()),
@@ -139,11 +136,7 @@ impl Environment {
         }
     }
 
-    pub fn insert_function(
-        &self,
-        name: String,
-        func: Rc<dyn Fn(&Environment, &str, Container) -> Result<Container, LispError>>,
-    ) {
+    pub fn insert_function(&self, name: String, func: SpecialFormFn) {
         self.0.borrow_mut().functions.insert(name, func);
     }
 
@@ -184,19 +177,13 @@ pub fn eval_s_exp(env: &Environment, param: &Container) -> Result<Container, Lis
 
 fn eval_progn_body(env: &Environment, param: &Container) -> Result<Container, LispError> {
     let mut result = None;
-    let mut body_iter = param.clone().iter();
-    loop {
-        match body_iter.next() {
-            Some(expr) => {
-                result = Some(eval_s_exp(env, &expr)?);
-                if matches!(
-                    *result.as_ref().unwrap().borrow(),
-                    DataObject::ReturnFrom(_, _)
-                ) {
-                    break;
-                }
-            }
-            None => break,
+    for expr in param.clone().iter() {
+        result = Some(eval_s_exp(env, &expr)?);
+        if matches!(
+            *result.as_ref().unwrap().borrow(),
+            DataObject::ReturnFrom(_, _)
+        ) {
+            break;
         }
     }
     match result {
@@ -208,24 +195,39 @@ fn eval_progn_body(env: &Environment, param: &Container) -> Result<Container, Li
 fn global_op_plus(env: &Environment, param: Container) -> Result<Container, LispError> {
     let result = param
         .iter()
-        .fold(Ok(number(0)), |mut acc, item| match *item.borrow() {
-            DataObject::Number(_) | DataObject::Float(_) => {
-                plus(&mut acc.as_mut().unwrap(), &item)?;
-                acc
-            }
+        .try_fold(number(0), |mut acc, item| match *item.borrow() {
+            DataObject::Number(_) | DataObject::Float(_) => match plus(&mut acc, &item) {
+                Ok(_) => ControlFlow::Continue(acc),
+                Err(_) => todo!(),
+            },
             DataObject::Cons(_) => {
-                let val = eval_s_exp(env, &item)?;
-                plus(&mut acc.as_mut().unwrap(), &val)?;
-                acc
+                let val = eval_s_exp(env, &item);
+                match val {
+                    Ok(val) => match plus(&mut acc, &val) {
+                        Ok(_) => ControlFlow::Continue(acc),
+                        Err(_) => todo!(),
+                    },
+                    Err(e) => ControlFlow::Break(Err(e)),
+                }
             }
             DataObject::Symbol(_) => {
-                let val = eval_s_exp(env, &item)?;
-                plus(&mut acc.as_mut().unwrap(), &val)?;
-                acc
+                let val = eval_s_exp(env, &item);
+                match val {
+                    Ok(val) => match plus(&mut acc, &val) {
+                        Ok(_) => ControlFlow::Continue(acc),
+                        Err(_) => todo!(),
+                    },
+                    Err(e) => ControlFlow::Break(Err(e)),
+                }
             }
-            _ => Err(LispError::expected_type(DataObject::variant_name_number())),
+            _ => ControlFlow::Break(Err(LispError::expected_type(
+                DataObject::variant_name_number(),
+            ))),
         });
-    return result;
+    match result {
+        ControlFlow::Continue(v) => Ok(v),
+        ControlFlow::Break(v) => v,
+    }
 }
 
 fn global_op_comparisons(
@@ -235,9 +237,9 @@ fn global_op_comparisons(
     op: fn(&Container, &Container) -> Result<bool, LispError>,
 ) -> Result<Container, LispError> {
     let mut iter = param.iter();
-    let mut a = iter.next().ok_or_else(|| LispError::expected_parameter())?;
+    let mut a = iter.next().ok_or_else(LispError::expected_parameter)?;
     a = eval_s_exp(env, &a)?;
-    let mut b = iter.next().ok_or_else(|| LispError::expected_parameter())?;
+    let mut b = iter.next().ok_or_else(LispError::expected_parameter)?;
     b = eval_s_exp(env, &b)?;
     let mut result = true;
     loop {
@@ -308,7 +310,7 @@ fn global_op_defvar(
 
     env.insert_binding(name, init_val.clone());
 
-    return Ok(init_val);
+    Ok(init_val)
 }
 
 fn global_op_defun(
@@ -374,7 +376,7 @@ fn global_op_defun(
 
     env.insert_function(name, Rc::new(runner));
 
-    return Ok(nil());
+    Ok(nil())
 }
 
 fn global_op_return_from(
@@ -389,7 +391,7 @@ fn global_op_return_from(
         _ => return Err(LispError::expected_type(DataObject::variant_name_symbol())),
     };
 
-    let value = eval_s_exp(&env, &param.car())?;
+    let value = eval_s_exp(env, &param.car())?;
 
     Ok(return_from(name.clone(), value))
 }
@@ -410,8 +412,8 @@ fn global_op_let(
     let new_env = Environment::new(Some(env.clone()));
 
     let (car, param) = param.shift();
-    let mut bindings_iter = car.iter();
-    while let Some(assignment) = bindings_iter.next() {
+    let bindings_iter = car.iter();
+    for assignment in bindings_iter {
         let mut assignment_iter = assignment.iter();
         let name = assignment_iter
             .next()
@@ -455,17 +457,15 @@ fn global_op_if(
     let (then, param) = param.shift();
     // let (els, _) = param.shift();
 
-    let test_result = eval_s_exp(&env, &test)?;
+    let test_result = eval_s_exp(env, &test)?;
 
     if !test_result.is_nil() {
         eval_s_exp(env, &then)
+    } else if param.is_cons() {
+        let (els, _) = param.shift();
+        eval_s_exp(env, &els)
     } else {
-        if param.is_cons() {
-            let (els, _) = param.shift();
-            eval_s_exp(env, &els)
-        } else {
-            Ok(nil())
-        }
+        Ok(nil())
     }
 }
 
@@ -510,7 +510,7 @@ fn plus(acc: &mut Container, other: &Container) -> Result<(), LispError> {
     match std::ops::DerefMut::deref_mut(&mut a) {
         DataObject::Number(acc_nr) => match *other.borrow() {
             DataObject::Number(other_nr) => {
-                *acc_nr = *acc_nr + other_nr;
+                *acc_nr += other_nr;
                 Ok(())
             }
             DataObject::Float(other_nr) => {
@@ -580,7 +580,6 @@ impl AstVisitor for LispInterpreter {
         }
         .map(|r| {
             self.result = Some(r);
-            ()
         })
     }
 

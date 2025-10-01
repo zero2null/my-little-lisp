@@ -63,28 +63,23 @@ where
     let ret = cons;
     let mut next_cons = ret.clone();
 
-    loop {
-        if let Some(token) = next {
-            match token {
-                Token::RBrace => {
-                    src.next();
-                    break; // return ret;
-                }
-                _ => {
-                    next_cons.replace(DataObject::Cons(Cons::nil()));
-                    let data_object = parse_data_object(src.next().unwrap(), src);
-                    next_cons.borrow_mut().set_car(data_object);
-                    let temp = next_cons.borrow().cdr();
-                    next_cons = temp;
-                }
-            };
-        } else {
-            break; // return ret;
+    while let Some(token) = next {
+        match token {
+            Token::RBrace => {
+                src.next();
+                break; // return ret;
+            }
+            _ => {
+                next_cons.replace(DataObject::Cons(Cons::nil()));
+                let data_object = parse_data_object(src.next().unwrap(), src);
+                next_cons.borrow_mut().set_car(data_object);
+                let temp = next_cons.borrow().cdr();
+                next_cons = temp;
+            }
         };
-
         next = src.peek();
     }
-    return ret;
+    ret
 }
 
 #[cfg(test)]
