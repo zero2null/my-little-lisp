@@ -221,20 +221,21 @@ impl Container {
         (car, cdr)
     }
 
-    // pub fn copy_from(&mut self, other: &Container) {
-    //     let a = other.borrow();
-    //     let dst = match std::ops::Deref::deref(&a) {
-    //         DataObject::Number(nr) => DataObject::Number(*nr),
-    //         DataObject::Text(txt) => DataObject::Text(txt.to_string()),
-    //         DataObject::Symbol(sym) => DataObject::Symbol(sym.to_string()),
-    //         DataObject::Cons(cons) => DataObject::Cons(cons.clone()),
-    //         DataObject::Nil => DataObject::Nil,
-    //         DataObject::ReturnFrom(name, value) => {
-    //             DataObject::ReturnFrom(name.to_string(), value.clone())
-    //         }
-    //     };
-    //     self.replace(dst);
-    // }
+    pub fn shallow_copy_from(&mut self, other: &Container) {
+        let a = other.borrow();
+        let dst = match std::ops::Deref::deref(&a) {
+            DataObject::Number(nr) => DataObject::Number(*nr),
+            DataObject::Float(nr) => DataObject::Float(*nr),
+            DataObject::Text(txt) => DataObject::Text(txt.to_string()),
+            DataObject::Symbol(sym) => DataObject::Symbol(sym.to_string()),
+            DataObject::Cons(cons) => DataObject::Cons(cons.clone()),
+            DataObject::Nil => DataObject::Nil,
+            DataObject::ReturnFrom(name, value) => {
+                DataObject::ReturnFrom(name.to_string(), value.clone())
+            }
+        };
+        self.replace(dst);
+    }
 }
 
 impl From<Vec<Container>> for Container {

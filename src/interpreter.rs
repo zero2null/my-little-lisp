@@ -94,27 +94,35 @@ impl Environment {
         let ret = Self::new(None);
         ret.insert_function(
             "+".to_string(),
-            Rc::new(|env, _namen, args| global_op_plus(env, args, add_assign)),
+            Rc::new(|env, _namen, args| global_op_math(env, args, add_assign)),
         );
         ret.insert_function(
             "-".to_string(),
-            Rc::new(|env, _namen, args| global_op_plus(env, args, sub_assign)),
+            Rc::new(|env, _namen, args| global_op_math(env, args, sub_assign)),
         );
         ret.insert_function(
             "*".to_string(),
-            Rc::new(|env, _namen, args| global_op_plus(env, args, mul_assign)),
+            Rc::new(|env, _namen, args| global_op_math(env, args, mul_assign)),
         );
         ret.insert_function(
             "/".to_string(),
-            Rc::new(|env, _namen, args| global_op_plus(env, args, div_assign)),
+            Rc::new(|env, _namen, args| global_op_math(env, args, div_assign)),
         );
         ret.insert_function(
             "<".to_string(),
             Rc::new(|env, symbol, args| global_op_comparisons(env, symbol, args, lt)),
         );
         ret.insert_function(
+            "<=".to_string(),
+            Rc::new(|env, symbol, args| global_op_comparisons(env, symbol, args, lte)),
+        );
+        ret.insert_function(
             ">".to_string(),
             Rc::new(|env, symbol, args| global_op_comparisons(env, symbol, args, gt)),
+        );
+        ret.insert_function(
+            ">=".to_string(),
+            Rc::new(|env, symbol, args| global_op_comparisons(env, symbol, args, gte)),
         );
         ret.insert_function("defvar".to_string(), Rc::new(global_op_defvar));
         ret.insert_function("defun".to_string(), Rc::new(global_op_defun));
@@ -209,42 +217,51 @@ fn eval_progn_body(env: &Environment, param: &Container) -> Result<Container, Li
     }
 }
 
-fn global_op_plus(
+fn global_op_math(
     env: &Environment,
     param: Container,
     op: fn(&mut Container, &Container) -> Result<(), LispError>,
 ) -> Result<Container, LispError> {
-    let result = param
-        .iter()
-        .try_fold(number(0), |mut acc, item| match *item.borrow() {
-            DataObject::Number(_) | DataObject::Float(_) => match op(&mut acc, &item) {
-                Ok(_) => ControlFlow::Continue(acc),
-                Err(_) => todo!(),
-            },
-            DataObject::Cons(_) => {
-                let val = eval_s_exp(env, &item);
-                match val {
-                    Ok(val) => match op(&mut acc, &val) {
-                        Ok(_) => ControlFlow::Continue(acc),
-                        Err(_) => todo!(),
-                    },
-                    Err(e) => ControlFlow::Break(Err(e)),
-                }
+    let mut iter = param.iter();
+    let first = match iter.next() {
+        Some(val) => eval_s_exp(env, &val)?,
+        None => return Err(LispError::expected_parameter()),
+    };
+    let mut start = nil();
+    start.shallow_copy_from(&first);
+
+    let result = iter.try_fold(start, |mut acc, item| match *item.borrow() {
+        DataObject::Number(_) | DataObject::Float(_) => match op(&mut acc, &item) {
+            Ok(_) => ControlFlow::Continue(acc),
+            Err(_) => todo!(),
+        },
+        DataObject::Cons(_) => {
+            let val = eval_s_exp(env, &item);
+            match val {
+                Ok(val) => match op(&mut acc, &val) {
+                    Ok(_) => ControlFlow::Continue(acc),
+                    Err(_) => todo!(),
+                },
+                Err(e) => ControlFlow::Break(Err(e)),
             }
-            DataObject::Symbol(_) => {
-                let val = eval_s_exp(env, &item);
-                match val {
-                    Ok(val) => match op(&mut acc, &val) {
-                        Ok(_) => ControlFlow::Continue(acc),
-                        Err(_) => todo!(),
-                    },
-                    Err(e) => ControlFlow::Break(Err(e)),
-                }
+        }
+        DataObject::Symbol(_) => {
+            let val = eval_s_exp(env, &item);
+            match val {
+                Ok(val) => match op(&mut acc, &val) {
+                    Ok(_) => ControlFlow::Continue(acc),
+                    Err(e) => {
+                        println!("ERR: {:?}", e);
+                        todo!()
+                    }
+                },
+                Err(e) => ControlFlow::Break(Err(e)),
             }
-            _ => ControlFlow::Break(Err(LispError::expected_type(
-                DataObject::variant_name_number(),
-            ))),
-        });
+        }
+        _ => ControlFlow::Break(Err(LispError::expected_type(
+            DataObject::variant_name_number(),
+        ))),
+    });
     match result {
         ControlFlow::Continue(v) => Ok(v),
         ControlFlow::Break(v) => v,
@@ -283,36 +300,41 @@ fn global_op_comparisons(
     Ok(if result { number(1) } else { nil() })
 }
 
-fn lt(a: &Container, b: &Container) -> Result<bool, LispError> {
+fn comp_op(
+    a: &Container,
+    b: &Container,
+    op_i64: fn(i64, i64) -> bool,
+    op_f64: fn(f64, f64) -> bool,
+) -> Result<bool, LispError> {
     match *a.borrow() {
         DataObject::Number(anr) => match *b.borrow() {
-            DataObject::Number(bnr) => Ok(anr < bnr),
-            DataObject::Float(bnr) => Ok((anr as f64) < bnr),
+            DataObject::Number(bnr) => Ok(op_i64(anr, bnr)),
+            DataObject::Float(bnr) => Ok(op_f64(anr as f64, bnr)),
             _ => Err(LispError::expected_type(DataObject::variant_name_number())),
         },
         DataObject::Float(anr) => match *b.borrow() {
-            DataObject::Number(bnr) => Ok(anr < (bnr as f64)),
-            DataObject::Float(bnr) => Ok(anr < bnr),
+            DataObject::Number(bnr) => Ok(op_f64(anr, bnr as f64)),
+            DataObject::Float(bnr) => Ok(op_f64(anr, bnr)),
             _ => Err(LispError::expected_type(DataObject::variant_name_float())),
         },
         _ => Err(LispError::expected_type(DataObject::variant_name_number())),
     }
 }
 
+fn lt(a: &Container, b: &Container) -> Result<bool, LispError> {
+    comp_op(a, b, |a, b| a < b, |a, b| a < b)
+}
+
+fn lte(a: &Container, b: &Container) -> Result<bool, LispError> {
+    comp_op(a, b, |a, b| a <= b, |a, b| a <= b)
+}
+
 fn gt(a: &Container, b: &Container) -> Result<bool, LispError> {
-    match *a.borrow() {
-        DataObject::Number(anr) => match *b.borrow() {
-            DataObject::Number(bnr) => Ok(anr > bnr),
-            DataObject::Float(bnr) => Ok((anr as f64) > bnr),
-            _ => Err(LispError::expected_type(DataObject::variant_name_number())),
-        },
-        DataObject::Float(anr) => match *b.borrow() {
-            DataObject::Number(bnr) => Ok(anr > (bnr as f64)),
-            DataObject::Float(bnr) => Ok(anr > bnr),
-            _ => Err(LispError::expected_type(DataObject::variant_name_float())),
-        },
-        _ => Err(LispError::expected_type(DataObject::variant_name_number())),
-    }
+    comp_op(a, b, |a, b| a > b, |a, b| a > b)
+}
+
+fn gte(a: &Container, b: &Container) -> Result<bool, LispError> {
+    comp_op(a, b, |a, b| a >= b, |a, b| a >= b)
 }
 
 fn global_op_defvar(
@@ -682,79 +704,92 @@ mod tests {
     }
 
     #[test]
-    fn test_less() {
+    fn test_comparison() {
         let mut dut = LispInterpreter::new(Environment::new_root());
-        let ast = Container::from(vec![symbol("<".into()), number(1), number(2)]);
 
-        ast.visit(&mut dut).unwrap();
-        assert!(dut.result.is_some());
-        let result = dut.result.as_ref().unwrap();
-        assert!(!result.is_nil());
+        let testcases = vec![
+            (">", number(2), number(1), true),
+            (">", number(2), number(2), false),
+            (">", number(1), number(2), false),
+            (">", number(2), float(1.0), true),
+            (">", float(2.0), number(1), true),
+            (">", float(2.0), float(1.0), true),
+            (">=", number(2), number(1), true),
+            (">=", number(2), number(2), true),
+            (">=", number(1), number(2), false),
+            (">=", number(2), float(1.0), true),
+            (">=", float(2.0), number(1), true),
+            (">=", float(2.0), float(1.0), true),
+            ("<", number(1), number(2), true),
+            ("<", number(2), number(2), false),
+            ("<", number(2), number(1), false),
+            ("<", number(1), float(2.0), true),
+            ("<", float(1.0), number(2), true),
+            ("<", float(1.0), float(2.0), true),
+            ("<=", number(1), number(2), true),
+            ("<=", number(2), number(2), true),
+            ("<=", number(2), number(1), false),
+            ("<=", number(1), float(2.0), true),
+            ("<=", float(1.0), number(2), true),
+            ("<=", float(1.0), float(2.0), true),
+        ];
 
-        // Test with false condition
-        let ast = Container::from(vec![symbol("<".into()), number(2), number(1)]);
-
-        ast.visit(&mut dut).unwrap();
-        assert!(dut.result.is_some());
-        let result = dut.result.unwrap();
-        assert!(result.is_nil());
+        for case in testcases {
+            let clone = case.clone();
+            let ast = Container::from(vec![symbol(case.0.into()), case.1, case.2]);
+            ast.visit(&mut dut).unwrap();
+            assert!(
+                dut.result.is_some(),
+                "Evaluating {:?} resulted in an Err: {:?}",
+                clone,
+                dut.result
+            );
+            let result = dut.result.as_ref().unwrap();
+            assert_eq!(
+                !result.is_nil(),
+                case.3,
+                "Expectation failed for {:?}",
+                clone
+            );
+        }
     }
 
     #[test]
-    fn test_less_number_float() {
+    fn test_math() {
         let mut dut = LispInterpreter::new(Environment::new_root());
-        let ast = Container::from(vec![symbol("<".into()), number(1), float(2.0)]);
 
-        ast.visit(&mut dut).unwrap();
-        assert!(dut.result.is_some());
-        let result = dut.result.as_ref().unwrap();
-        assert!(!result.is_nil());
+        let testcases = vec![
+            ("+", number(2), number(1), number(3)),
+            ("+", float(2.0), number(1), float(3.0)),
+            ("+", number(2), float(1.0), float(3.0)),
+            ("+", float(2.0), float(1.0), float(3.0)),
+            ("-", number(2), number(1), number(1)),
+            ("-", float(2.0), number(1), float(1.0)),
+            ("-", number(2), float(1.0), float(1.0)),
+            ("-", float(2.0), float(1.0), float(1.0)),
+            ("*", number(2), number(3), number(6)),
+            ("*", float(2.0), number(3), float(6.0)),
+            ("*", number(2), float(3.0), float(6.0)),
+            ("*", float(2.0), float(3.0), float(6.0)),
+            ("/", number(6), number(3), number(2)),
+            ("/", float(6.0), number(3), float(2.0)),
+            ("/", number(6), float(3.0), float(2.0)),
+            ("/", float(6.0), float(3.0), float(2.0)),
+        ];
 
-        // Test with false condition
-        let ast = Container::from(vec![symbol("<".into()), float(2.0), number(1)]);
-
-        ast.visit(&mut dut).unwrap();
-        assert!(dut.result.is_some());
-        let result = dut.result.unwrap();
-        assert!(result.is_nil());
-    }
-
-    #[test]
-    fn test_greater() {
-        let mut dut = LispInterpreter::new(Environment::new_root());
-        let ast = Container::from(vec![symbol(">".into()), number(2), number(1)]);
-
-        ast.visit(&mut dut).unwrap();
-        assert!(dut.result.is_some());
-        let result = dut.result.as_ref().unwrap();
-        assert!(!result.is_nil());
-
-        // Test with false condition
-        let ast = Container::from(vec![symbol(">".into()), number(1), number(2)]);
-
-        ast.visit(&mut dut).unwrap();
-        assert!(dut.result.is_some());
-        let result = dut.result.unwrap();
-        assert!(result.is_nil());
-    }
-
-    #[test]
-    fn test_greater_number_float() {
-        let mut dut = LispInterpreter::new(Environment::new_root());
-        let ast = Container::from(vec![symbol(">".to_string()), float(2.0), number(1)]);
-
-        ast.visit(&mut dut).unwrap();
-        assert!(dut.result.is_some());
-        let result = dut.result.as_ref().unwrap();
-        assert!(!result.is_nil());
-
-        // Test with false condition
-        let ast = Container::from(vec![symbol(">".to_string()), number(1), float(2.0)]);
-
-        ast.visit(&mut dut).unwrap();
-        assert!(dut.result.is_some());
-        let result = dut.result.unwrap();
-        assert!(result.is_nil());
+        for case in testcases {
+            let clone = case.clone();
+            let ast = Container::from(vec![symbol(case.0.into()), case.1, case.2]);
+            ast.visit(&mut dut).unwrap();
+            assert!(
+                dut.result.is_some(),
+                "Evaluating {:?} resulted in an Err: {:?}",
+                clone,
+                dut.result
+            );
+            let result = dut.result.as_ref().unwrap();
+            assert_eq!(*result, case.3, "Expectation failed for {:?}", clone);
+        }
     }
 
     #[test]
