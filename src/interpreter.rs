@@ -1,4 +1,9 @@
-use std::{cell::RefCell, collections::HashMap, ops::ControlFlow, rc::Rc};
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    ops::{AddAssign, ControlFlow, DivAssign, MulAssign, SubAssign},
+    rc::Rc,
+};
 
 use crate::ast::{
     self, AstVisitor, Container, DataObject, float, nil, number, return_from, symbol, text,
@@ -89,7 +94,19 @@ impl Environment {
         let ret = Self::new(None);
         ret.insert_function(
             "+".to_string(),
-            Rc::new(|env, _namen, args| global_op_plus(env, args)),
+            Rc::new(|env, _namen, args| global_op_plus(env, args, add_assign)),
+        );
+        ret.insert_function(
+            "-".to_string(),
+            Rc::new(|env, _namen, args| global_op_plus(env, args, sub_assign)),
+        );
+        ret.insert_function(
+            "*".to_string(),
+            Rc::new(|env, _namen, args| global_op_plus(env, args, mul_assign)),
+        );
+        ret.insert_function(
+            "/".to_string(),
+            Rc::new(|env, _namen, args| global_op_plus(env, args, div_assign)),
         );
         ret.insert_function(
             "<".to_string(),
@@ -192,18 +209,22 @@ fn eval_progn_body(env: &Environment, param: &Container) -> Result<Container, Li
     }
 }
 
-fn global_op_plus(env: &Environment, param: Container) -> Result<Container, LispError> {
+fn global_op_plus(
+    env: &Environment,
+    param: Container,
+    op: fn(&mut Container, &Container) -> Result<(), LispError>,
+) -> Result<Container, LispError> {
     let result = param
         .iter()
         .try_fold(number(0), |mut acc, item| match *item.borrow() {
-            DataObject::Number(_) | DataObject::Float(_) => match plus(&mut acc, &item) {
+            DataObject::Number(_) | DataObject::Float(_) => match op(&mut acc, &item) {
                 Ok(_) => ControlFlow::Continue(acc),
                 Err(_) => todo!(),
             },
             DataObject::Cons(_) => {
                 let val = eval_s_exp(env, &item);
                 match val {
-                    Ok(val) => match plus(&mut acc, &val) {
+                    Ok(val) => match op(&mut acc, &val) {
                         Ok(_) => ControlFlow::Continue(acc),
                         Err(_) => todo!(),
                     },
@@ -213,7 +234,7 @@ fn global_op_plus(env: &Environment, param: Container) -> Result<Container, Lisp
             DataObject::Symbol(_) => {
                 let val = eval_s_exp(env, &item);
                 match val {
-                    Ok(val) => match plus(&mut acc, &val) {
+                    Ok(val) => match op(&mut acc, &val) {
                         Ok(_) => ControlFlow::Continue(acc),
                         Err(_) => todo!(),
                     },
@@ -505,33 +526,56 @@ fn global_op_loop(
     }
 }
 
-fn plus(acc: &mut Container, other: &Container) -> Result<(), LispError> {
+fn math_op(
+    acc: &mut Container,
+    other: &Container,
+    op_i64: fn(&mut i64, i64),
+    op_f64: fn(&mut f64, f64),
+) -> Result<(), LispError> {
     let mut a = acc.borrow_mut();
     match std::ops::DerefMut::deref_mut(&mut a) {
         DataObject::Number(acc_nr) => match *other.borrow() {
             DataObject::Number(other_nr) => {
-                *acc_nr += other_nr;
+                op_i64(acc_nr, other_nr);
                 Ok(())
             }
             DataObject::Float(other_nr) => {
-                *a = DataObject::Float((*acc_nr as f64) + other_nr);
+                let mut f = *acc_nr as f64;
+                op_f64(&mut f, other_nr);
+                *a = DataObject::Float(f);
                 Ok(())
             }
             _ => Err(LispError::expected_type(DataObject::variant_name_number())),
         },
         DataObject::Float(acc_nr) => match *other.borrow() {
             DataObject::Number(other_nr) => {
-                *acc_nr += other_nr as f64;
+                op_f64(acc_nr, other_nr as f64);
                 Ok(())
             }
             DataObject::Float(other_nr) => {
-                *acc_nr += other_nr;
+                op_f64(acc_nr, other_nr);
                 Ok(())
             }
             _ => Err(LispError::expected_type(DataObject::variant_name_number())),
         },
         _ => Err(LispError::expected_type(DataObject::variant_name_number())),
     }
+}
+
+fn add_assign(acc: &mut Container, other: &Container) -> Result<(), LispError> {
+    math_op(acc, other, |a, b| a.add_assign(b), |a, b| a.add_assign(b))
+}
+
+fn sub_assign(acc: &mut Container, other: &Container) -> Result<(), LispError> {
+    math_op(acc, other, |a, b| a.sub_assign(b), |a, b| a.sub_assign(b))
+}
+
+fn mul_assign(acc: &mut Container, other: &Container) -> Result<(), LispError> {
+    math_op(acc, other, |a, b| a.mul_assign(b), |a, b| a.mul_assign(b))
+}
+
+fn div_assign(acc: &mut Container, other: &Container) -> Result<(), LispError> {
+    math_op(acc, other, |a, b| a.div_assign(b), |a, b| a.div_assign(b))
 }
 
 impl AstVisitor for LispInterpreter {
@@ -911,28 +955,82 @@ mod tests {
     }
 
     #[test]
-    fn test_plus() {
+    fn test_add() {
         let mut a = number(10);
         let b = number(20);
-        let result = plus(&mut a, &b);
+        let result = add_assign(&mut a, &b);
         assert!(result.is_ok());
         assert_eq!(a, number(30));
     }
 
     #[test]
-    fn test_plus_number_float() {
+    fn test_add_number_float() {
         let mut a = number(10);
         let b = float(20.5);
-        let result = plus(&mut a, &b);
+        let result = add_assign(&mut a, &b);
         assert!(result.is_ok());
         assert_eq!(a, float(30.5));
+    }
+
+    #[test]
+    fn test_sub() {
+        let mut a = number(10);
+        let b = number(20);
+        let result = sub_assign(&mut a, &b);
+        assert!(result.is_ok());
+        assert_eq!(a, number(-10));
+    }
+
+    #[test]
+    fn test_sub_number_float() {
+        let mut a = number(10);
+        let b = float(20.5);
+        let result = sub_assign(&mut a, &b);
+        assert!(result.is_ok());
+        assert_eq!(a, float(-10.5));
+    }
+
+    #[test]
+    fn test_mul() {
+        let mut a = number(10);
+        let b = number(20);
+        let result = mul_assign(&mut a, &b);
+        assert!(result.is_ok());
+        assert_eq!(a, number(200));
+    }
+
+    #[test]
+    fn test_mul_number_float() {
+        let mut a = number(10);
+        let b = float(20.5);
+        let result = mul_assign(&mut a, &b);
+        assert!(result.is_ok());
+        assert_eq!(a, float(205.0));
+    }
+
+    #[test]
+    fn test_div() {
+        let mut a = number(20);
+        let b = number(10);
+        let result = div_assign(&mut a, &b);
+        assert!(result.is_ok());
+        assert_eq!(a, number(2));
+    }
+
+    #[test]
+    fn test_div_number_float() {
+        let mut a = number(20);
+        let b = float(4.0);
+        let result = div_assign(&mut a, &b);
+        assert!(result.is_ok());
+        assert_eq!(a, float(5.0));
     }
 
     #[test]
     fn test_plus_err() {
         let mut a = number(10);
         let b = nil();
-        let result = plus(&mut a, &b);
+        let result = add_assign(&mut a, &b);
         assert!(result.is_err());
         assert_eq!(a, number(10));
     }
