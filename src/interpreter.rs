@@ -132,6 +132,7 @@ impl Environment {
         ret.insert_function("progn".to_string(), Rc::new(global_op_progn));
         ret.insert_function("if".to_string(), Rc::new(global_op_if));
         ret.insert_function("loop".to_string(), Rc::new(global_op_loop));
+        ret.insert_function("while".to_string(), Rc::new(global_op_while));
 
         ret.insert_binding("t".to_string(), symbol("t".to_string()));
         ret
@@ -534,7 +535,7 @@ fn global_op_loop(
     _symbol: &str,
     param: Container,
 ) -> Result<Container, LispError> {
-    // (if test then [else])
+    // (loop body1 ... bodyn)
 
     enum Break {
         No,
@@ -560,6 +561,36 @@ fn global_op_loop(
         match shall_break {
             Break::Own(container) => break Ok(eval_s_exp(env, &container)?),
             Break::Outer => break Ok(result),
+            _ => {}
+        }
+    }
+}
+
+fn global_op_while(
+    env: &Environment,
+    _symbol: &str,
+    param: Container,
+) -> Result<Container, LispError> {
+    // (while test body1 ... bodyn)
+
+    let (test, body) = param.shift();
+    let mut ret = nil();
+    loop {
+        let test_result = eval_s_exp(env, &test)?;
+        if test_result.is_nil() {
+            break Ok(ret);
+        }
+
+        ret = eval_progn_body(env, &body)?;
+        let a = ret.borrow();
+        match std::ops::Deref::deref(&a) {
+            DataObject::ReturnFrom(name, value) => {
+                if name == "nil" {
+                    break Ok(eval_s_exp(env, value)?);
+                } else {
+                    break Ok(value.clone());
+                }
+            }
             _ => {}
         }
     }
@@ -1010,6 +1041,53 @@ mod tests {
                         ]),
                     ]),
                 ]),
+            ]),
+        ]);
+
+        ast.visit(&mut dut).unwrap();
+
+        // Verify the function was defined
+        let env = dut.environment;
+        let fun = env.get_function("count");
+        assert!(fun.is_ok());
+
+        // Test the defined function
+        let test_ast = cons(symbol("count".to_string()), nil());
+        let result = eval_s_exp(&env, &test_ast).unwrap();
+        assert!(matches!(*result.borrow(), DataObject::Number(2)));
+    }
+
+    #[test]
+    fn test_while() {
+        let mut dut = LispInterpreter::new(Environment::new_root());
+        let ast = Container::from(vec![
+            symbol("defun".to_string()),
+            symbol("count".to_string()),
+            nil(),
+            Container::from(vec![
+                symbol("let".to_string()),
+                Container::from(vec![Container::from(vec![
+                    symbol("i".to_string()),
+                    number(0),
+                ])]),
+                Container::from(vec![
+                    symbol("while".to_string()),
+                    Container::from(vec![
+                        symbol("<".to_string()),
+                        symbol("i".to_string()),
+                        number(2),
+                    ]),
+                    Container::from(vec![
+                        symbol("defvar".to_string()),
+                        symbol("i".to_string()),
+                        Container::from(vec![
+                            symbol("+".to_string()),
+                            symbol("i".to_string()),
+                            number(1),
+                        ]),
+                    ]),
+                ]),
+                symbol("i".to_string()),
             ]),
         ]);
 
