@@ -6,7 +6,7 @@ use std::{
 };
 
 use crate::ast::{
-    self, AstVisitor, Container, DataObject, float, nil, number, return_from, symbol, text,
+    self, AstVisitor, Cons, Container, DataObject, float, nil, number, return_from, symbol, text,
 };
 
 type SpecialFormFn = Rc<dyn Fn(&Environment, &str, Container) -> Result<Container, LispError>>;
@@ -124,6 +124,7 @@ impl Environment {
             ">=".to_string(),
             Rc::new(|env, symbol, args| global_op_comparisons(env, symbol, args, gte)),
         );
+        ret.insert_function("cons".to_string(), Rc::new(global_op_cons));
         ret.insert_function("defvar".to_string(), Rc::new(global_op_defvar));
         ret.insert_function("defun".to_string(), Rc::new(global_op_defun));
         ret.insert_function("return-from".to_string(), Rc::new(global_op_return_from));
@@ -335,6 +336,22 @@ fn gt(a: &Container, b: &Container) -> Result<bool, LispError> {
 
 fn gte(a: &Container, b: &Container) -> Result<bool, LispError> {
     comp_op(a, b, |a, b| a >= b, |a, b| a >= b)
+}
+
+fn global_op_cons(
+    env: &Environment,
+    _symbol: &str,
+    param: Container,
+) -> Result<Container, LispError> {
+    let ret = nil();
+    let mut ptr = ret.clone();
+    for item in param.iter() {
+        let eval_item = eval_s_exp(env, &item)?;
+        ptr.replace(DataObject::Cons(Cons::new(eval_item, nil())));
+        ptr = ptr.cdr();
+    }
+
+    Ok(ret)
 }
 
 fn global_op_defvar(
@@ -790,6 +807,26 @@ mod tests {
             let result = dut.result.as_ref().unwrap();
             assert_eq!(*result, case.3, "Expectation failed for {:?}", clone);
         }
+    }
+
+    #[test]
+    fn test_cons() {
+        let mut dut = LispInterpreter::new(Environment::new_root());
+        let ast = cons(
+            symbol("cons".to_string()),
+            cons(number(1), cons(number(2), nil())),
+        );
+
+        ast.visit(&mut dut).unwrap();
+        assert!(dut.result.is_some());
+        let result = dut.result.unwrap();
+
+        let car = result.car();
+        let cdr = result.cdr();
+
+        assert_eq!(*car.borrow(), DataObject::Number(1));
+        assert_eq!(*cdr.car().borrow(), DataObject::Number(2));
+        assert_eq!(*cdr.cdr().borrow(), DataObject::Nil);
     }
 
     #[test]
