@@ -369,10 +369,24 @@ fn global_op_cons(
 ) -> Result<Container, LispError> {
     let ret = nil();
     let mut ptr = ret.clone();
-    for item in param.iter() {
+    let mut iter = param.iter().peekable();
+    let mut prev = None;
+    while let Some(item) = iter.next() {
+        let next = iter.peek();
+
         let eval_item = eval_s_exp(env, &item)?;
-        ptr.replace(DataObject::Cons(Cons::new(eval_item, nil())));
-        ptr = ptr.cdr();
+        match next {
+            Some(_) => {
+                ptr.replace(DataObject::Cons(Cons::new(eval_item, nil())));
+                prev = Some(ptr.clone());
+                ptr = ptr.cdr();
+            }
+            None => {
+                if let Some(ref mut prev) = prev {
+                    prev.set_cdr(eval_item);
+                }
+            }
+        }
     }
 
     Ok(ret)
@@ -458,8 +472,8 @@ fn global_op_defun(
                 let a = n.borrow();
                 match std::ops::Deref::deref(&a) {
                     DataObject::Symbol(n) => {
-                        // let v = dbg!(v);
-                        fun_env.insert_binding(n.clone(), eval_s_exp(env, &v).unwrap()) // TODO, error handling!!!
+                        let evaluated_val = eval_s_exp(env, &v).unwrap(); // TODO, error handling!!!
+                        fun_env.insert_binding(n.clone(), evaluated_val)
                     }
                     _ => todo!(),
                 }
@@ -654,7 +668,13 @@ fn global_op_print(
         match std::ops::Deref::deref(&a) {
             DataObject::Number(nr) => print!("{}", nr),
             DataObject::Float(_) => todo!(),
-            DataObject::Text(str) => print!("{}", str),
+            DataObject::Text(str) => {
+                if str == "\\n" {
+                    print!("\n")
+                } else {
+                    print!("{}", str)
+                }
+            }
             DataObject::Symbol(_) => todo!(),
             DataObject::Cons(_) => todo!(),
             DataObject::Nil => todo!(),
@@ -820,23 +840,6 @@ mod tests {
     }
 
     #[test]
-    fn test_cons_with_container_from() {
-        let mut dut = LispInterpreter::new(Environment::new_root());
-        let ast = Container::from(vec![symbol("cons".to_string()), number(1), number(2)]);
-
-        ast.visit(&mut dut).unwrap();
-        assert!(dut.result.is_some());
-        let result = dut.result.unwrap();
-
-        let car = result.car();
-        let cdr = result.cdr();
-
-        assert_eq!(*car.borrow(), DataObject::Number(1));
-        assert_eq!(*cdr.car().borrow(), DataObject::Number(2));
-        assert_eq!(*cdr.cdr().borrow(), DataObject::Nil);
-    }
-
-    #[test]
     fn test_car() {
         let mut dut = LispInterpreter::new(Environment::new_root());
         let ast = Container::from(vec![
@@ -847,7 +850,6 @@ mod tests {
         ast.visit(&mut dut).unwrap();
         assert!(dut.result.is_some());
         let result = dut.result.unwrap();
-        println!("{:?}", result);
         assert_eq!(*result.borrow(), DataObject::Number(1));
     }
 
@@ -880,8 +882,7 @@ mod tests {
         ast.visit(&mut dut).unwrap();
         assert!(dut.result.is_some());
         let result = dut.result.unwrap();
-        assert_eq!(*result.car().borrow(), DataObject::Number(2));
-        assert_eq!(*result.cdr().borrow(), DataObject::Nil);
+        assert_eq!(*result.borrow(), DataObject::Number(2));
     }
 
     #[test]
@@ -899,8 +900,7 @@ mod tests {
         ast.visit(&mut dut).unwrap();
         assert!(dut.result.is_some());
         let result = dut.result.unwrap();
-        assert_eq!(*result.car().borrow(), DataObject::Number(3));
-        assert_eq!(*result.cdr().borrow(), DataObject::Nil);
+        assert_eq!(*result.borrow(), DataObject::Number(3));
     }
 
     #[test]
@@ -1035,10 +1035,12 @@ mod tests {
     #[test]
     fn test_cons() {
         let mut dut = LispInterpreter::new(Environment::new_root());
-        let ast = cons(
+        let ast = Container::from(vec![
             symbol("cons".to_string()),
-            cons(number(1), cons(number(2), nil())),
-        );
+            number(1),
+            number(2),
+            number(3),
+        ]);
 
         ast.visit(&mut dut).unwrap();
         assert!(dut.result.is_some());
@@ -1049,7 +1051,7 @@ mod tests {
 
         assert_eq!(*car.borrow(), DataObject::Number(1));
         assert_eq!(*cdr.car().borrow(), DataObject::Number(2));
-        assert_eq!(*cdr.cdr().borrow(), DataObject::Nil);
+        assert_eq!(*cdr.cdr().borrow(), DataObject::Number(3));
     }
 
     #[test]
