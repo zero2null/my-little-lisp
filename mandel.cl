@@ -1,0 +1,38 @@
+(defun real (c1) (car c1))
+(defun imag (c2) (car (cdr c2)))
+(defun mk-cplx (a b) (cons a (cons b ()) ))
+(defun cplx-mul (a b) (let ((ar (real a)) (ai (imag a)) (br (real b)) (bi (imag b)) ) (mk-cplx (- (* ar br) (* ai bi) ) (+ (* ar bi) (* ai br)) ) ) )
+(defun cplx-sq (c3) (cplx-mul c3 c3))
+(defun cplx-abs-sq (c4) (+ (* (real c4) (real c4)) (* (imag c4) (imag c4))))
+(defun cplx-add (a b) (mk-cplx (+ (real a) (real b)) (+ (imag a) (imag b))) )
+(defun mandel-test
+    (cutoff max-iter z c cnt)
+  (let ((zn (cplx-add (cplx-sq z) c)))
+    (let ((cnd (and (< (cplx-abs-sq zn) cutoff) (< cnt max-iter))))
+      (if cnd
+	  (mandel-test cutoff max-iter zn c (+ cnt 1))
+	  cnt
+	  )
+      )
+    )
+  )
+
+(defvar myz (mk-cplx 0 0))
+(defvar myc (mk-cplx 1 0))
+
+
+(let ((x -2.0)
+      (y -1.0))
+  (while (< y 1)
+    (setf y (+ y 0.1))
+    (while (< x 2)
+      (setf c (mk-cplx x y))
+      (let ((m (mandel-test 10000000 100 myz c 0)))
+	(if (> m 99) (print "0") (print " ") )
+	)
+      (setf x (+ x 0.05))
+      )
+    (setf x -2.0)
+    (print "\n")
+   )
+  )
