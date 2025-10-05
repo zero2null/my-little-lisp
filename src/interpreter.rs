@@ -124,8 +124,12 @@ impl Environment {
             ">=".to_string(),
             Rc::new(|env, symbol, args| global_op_comparisons(env, symbol, args, gte)),
         );
+        ret.insert_function("and".to_string(), Rc::new(global_op_and));
         ret.insert_function("cons".to_string(), Rc::new(global_op_cons));
+        ret.insert_function("car".to_string(), Rc::new(global_op_car));
+        ret.insert_function("cdr".to_string(), Rc::new(global_op_cdr));
         ret.insert_function("defvar".to_string(), Rc::new(global_op_defvar));
+        ret.insert_function("setf".to_string(), Rc::new(global_op_defvar)); // Is this a hack??
         ret.insert_function("defun".to_string(), Rc::new(global_op_defun));
         ret.insert_function("return-from".to_string(), Rc::new(global_op_return_from));
         ret.insert_function("let".to_string(), Rc::new(global_op_let));
@@ -133,6 +137,7 @@ impl Environment {
         ret.insert_function("if".to_string(), Rc::new(global_op_if));
         ret.insert_function("loop".to_string(), Rc::new(global_op_loop));
         ret.insert_function("while".to_string(), Rc::new(global_op_while));
+        ret.insert_function("print".to_string(), Rc::new(global_op_print));
 
         ret.insert_binding("t".to_string(), symbol("t".to_string()));
         ret
@@ -242,7 +247,10 @@ fn global_op_math(
             match val {
                 Ok(val) => match op(&mut acc, &val) {
                     Ok(_) => ControlFlow::Continue(acc),
-                    Err(_) => todo!(),
+                    Err(e) => {
+                        println!("ERR: {:?} got {:?}", e, val);
+                        todo!()
+                    }
                 },
                 Err(e) => ControlFlow::Break(Err(e)),
             }
@@ -253,7 +261,7 @@ fn global_op_math(
                 Ok(val) => match op(&mut acc, &val) {
                     Ok(_) => ControlFlow::Continue(acc),
                     Err(e) => {
-                        println!("ERR: {:?}", e);
+                        println!("ERR: {:?} got {:?}", e, val);
                         todo!()
                     }
                 },
@@ -283,7 +291,6 @@ fn global_op_comparisons(
     b = eval_s_exp(env, &b)?;
     let mut result = true;
     loop {
-        // result = result && less(&a, &b)?;
         result = result && op(&a, &b)?;
         a = b;
         if !result {
@@ -339,6 +346,22 @@ fn gte(a: &Container, b: &Container) -> Result<bool, LispError> {
     comp_op(a, b, |a, b| a >= b, |a, b| a >= b)
 }
 
+fn global_op_and(
+    env: &Environment,
+    _symbol: &str,
+    param: Container,
+) -> Result<Container, LispError> {
+    let mut ret = number(1); // TODO: True ??!
+    for item in param.iter() {
+        let eval_item = eval_s_exp(env, &item)?;
+        if eval_item.is_nil() {
+            ret = nil();
+        }
+    }
+
+    Ok(ret)
+}
+
 fn global_op_cons(
     env: &Environment,
     _symbol: &str,
@@ -353,6 +376,14 @@ fn global_op_cons(
     }
 
     Ok(ret)
+}
+
+fn global_op_car(_: &Environment, _symbol: &str, param: Container) -> Result<Container, LispError> {
+    Ok(param.car())
+}
+
+fn global_op_cdr(_: &Environment, _symbol: &str, param: Container) -> Result<Container, LispError> {
+    Ok(param.cdr())
 }
 
 fn global_op_defvar(
@@ -407,14 +438,16 @@ fn global_op_defun(
 
     let runner = move |env: &Environment, _symbol: &str, param_values: Container| {
         let fun_env = Environment::new(Some(env.clone()));
-
         args.clone()
             .iter()
             .zip(param_values.iter())
             .for_each(|(n, v)| {
                 let a = n.borrow();
                 match std::ops::Deref::deref(&a) {
-                    DataObject::Symbol(n) => fun_env.insert_binding(n.clone(), v),
+                    DataObject::Symbol(n) => {
+                        // let v = dbg!(v);
+                        fun_env.insert_binding(n.clone(), eval_s_exp(env, &v).unwrap()) // TODO, error handling!!!
+                    }
                     _ => todo!(),
                 }
             });
@@ -487,7 +520,7 @@ fn global_op_let(
         let value = assignment_iter
             .next()
             .ok_or(LispError::expected_expression())?;
-        new_env.insert_binding(name.clone(), value);
+        new_env.insert_binding(name.clone(), eval_s_exp(env, &value)?);
     }
 
     eval_progn_body(&new_env, &param)
@@ -594,6 +627,28 @@ fn global_op_while(
             _ => {}
         }
     }
+}
+
+fn global_op_print(
+    _env: &Environment,
+    _symbol: &str,
+    param: Container,
+) -> Result<Container, LispError> {
+    // (print ...)
+
+    for item in param.iter() {
+        let a = item.borrow();
+        match std::ops::Deref::deref(&a) {
+            DataObject::Number(nr) => print!("{}", nr),
+            DataObject::Float(_) => todo!(),
+            DataObject::Text(str) => print!("{}", str),
+            DataObject::Symbol(_) => todo!(),
+            DataObject::Cons(_) => todo!(),
+            DataObject::Nil => todo!(),
+            DataObject::ReturnFrom(_, _) => todo!(),
+        }
+    }
+    Ok(nil())
 }
 
 fn math_op(
