@@ -378,11 +378,24 @@ fn global_op_cons(
     Ok(ret)
 }
 
-fn global_op_car(_: &Environment, _symbol: &str, param: Container) -> Result<Container, LispError> {
+fn global_op_car(
+    env: &Environment,
+    _symbol: &str,
+    param: Container,
+) -> Result<Container, LispError> {
+    let param = param.car();
+    let param = eval_s_exp(env, &param)?;
     Ok(param.car())
 }
 
-fn global_op_cdr(_: &Environment, _symbol: &str, param: Container) -> Result<Container, LispError> {
+fn global_op_cdr(
+    env: &Environment,
+    _symbol: &str,
+    param: Container,
+) -> Result<Container, LispError> {
+    let param = param.car();
+
+    let param = eval_s_exp(env, &param)?;
     Ok(param.cdr())
 }
 
@@ -803,7 +816,91 @@ mod tests {
         ast.visit(&mut dut).unwrap();
         assert!(dut.result.is_some());
         let result = dut.result.unwrap();
-        assert!(matches!(*result.borrow(), DataObject::Number(3)))
+        assert_eq!(*result.borrow(), DataObject::Number(3))
+    }
+
+    #[test]
+    fn test_cons_with_container_from() {
+        let mut dut = LispInterpreter::new(Environment::new_root());
+        let ast = Container::from(vec![symbol("cons".to_string()), number(1), number(2)]);
+
+        ast.visit(&mut dut).unwrap();
+        assert!(dut.result.is_some());
+        let result = dut.result.unwrap();
+
+        let car = result.car();
+        let cdr = result.cdr();
+
+        assert_eq!(*car.borrow(), DataObject::Number(1));
+        assert_eq!(*cdr.car().borrow(), DataObject::Number(2));
+        assert_eq!(*cdr.cdr().borrow(), DataObject::Nil);
+    }
+
+    #[test]
+    fn test_car() {
+        let mut dut = LispInterpreter::new(Environment::new_root());
+        let ast = Container::from(vec![
+            symbol("car".to_string()),
+            Container::from(vec![symbol("cons".to_string()), number(1), number(2)]),
+        ]);
+
+        ast.visit(&mut dut).unwrap();
+        assert!(dut.result.is_some());
+        let result = dut.result.unwrap();
+        println!("{:?}", result);
+        assert_eq!(*result.borrow(), DataObject::Number(1));
+    }
+
+    #[test]
+    fn test_car_with_sexp_param() {
+        let mut dut = LispInterpreter::new(Environment::new_root());
+        let ast = Container::from(vec![
+            symbol("car".to_string()),
+            Container::from(vec![
+                symbol("cons".to_string()),
+                Container::from(vec![symbol("+".to_string()), number(1), number(2)]),
+                number(2),
+            ]),
+        ]);
+
+        ast.visit(&mut dut).unwrap();
+        assert!(dut.result.is_some());
+        let result = dut.result.unwrap();
+        assert_eq!(*result.borrow(), DataObject::Number(3));
+    }
+
+    #[test]
+    fn test_cdr() {
+        let mut dut = LispInterpreter::new(Environment::new_root());
+        let ast = Container::from(vec![
+            symbol("cdr".to_string()),
+            Container::from(vec![symbol("cons".to_string()), number(1), number(2)]),
+        ]);
+
+        ast.visit(&mut dut).unwrap();
+        assert!(dut.result.is_some());
+        let result = dut.result.unwrap();
+        assert_eq!(*result.car().borrow(), DataObject::Number(2));
+        assert_eq!(*result.cdr().borrow(), DataObject::Nil);
+    }
+
+    #[test]
+    fn test_cdr_with_sexp_param() {
+        let mut dut = LispInterpreter::new(Environment::new_root());
+        let ast = Container::from(vec![
+            symbol("cdr".to_string()),
+            Container::from(vec![
+                symbol("cons".to_string()),
+                number(1),
+                Container::from(vec![symbol("+".to_string()), number(1), number(2)]),
+            ]),
+        ]);
+
+        ast.visit(&mut dut).unwrap();
+        assert!(dut.result.is_some());
+        let result = dut.result.unwrap();
+        assert_eq!(*result.car().borrow(), DataObject::Number(3));
+        assert_eq!(*result.cdr().borrow(), DataObject::Nil);
     }
 
     #[test]
@@ -858,6 +955,26 @@ mod tests {
     }
 
     #[test]
+    fn test_comparison_with_sexp_param() {
+        let mut dut = LispInterpreter::new(Environment::new_root());
+        let ast = cons(
+            symbol(">".to_string()),
+            cons(
+                cons(
+                    symbol("+".to_string()),
+                    cons(number(1), cons(number(2), nil())),
+                ),
+                cons(number(1), nil()),
+            ),
+        );
+
+        ast.visit(&mut dut).unwrap();
+        assert!(dut.result.is_some());
+        let result = dut.result.unwrap();
+        assert!(matches!(*result.borrow(), DataObject::Number(1)));
+    }
+
+    #[test]
     fn test_math() {
         let mut dut = LispInterpreter::new(Environment::new_root());
 
@@ -893,6 +1010,26 @@ mod tests {
             let result = dut.result.as_ref().unwrap();
             assert_eq!(*result, case.3, "Expectation failed for {:?}", clone);
         }
+    }
+
+    #[test]
+    fn test_math_with_sexp_param() {
+        let mut dut = LispInterpreter::new(Environment::new_root());
+        let ast = cons(
+            symbol("+".to_string()),
+            cons(
+                cons(
+                    symbol("+".to_string()),
+                    cons(number(1), cons(number(2), nil())),
+                ),
+                cons(number(3), nil()),
+            ),
+        );
+
+        ast.visit(&mut dut).unwrap();
+        assert!(dut.result.is_some());
+        let result = dut.result.unwrap();
+        assert!(matches!(*result.borrow(), DataObject::Number(6)));
     }
 
     #[test]
@@ -938,6 +1075,28 @@ mod tests {
     }
 
     #[test]
+    fn test_defvar_with_sexp_value() {
+        let mut dut = LispInterpreter::new(Environment::new_root());
+        let ast = Container::from(vec![
+            symbol("defvar".to_string()),
+            symbol("x".to_string()),
+            Container::from(vec![symbol("+".to_string()), number(1), number(2)]),
+        ]);
+
+        ast.visit(&mut dut).unwrap();
+        assert!(dut.result.is_some());
+        let result = dut.result.unwrap();
+        assert!(matches!(*result.borrow(), DataObject::Number(3)));
+
+        // Verify the binding was created
+        let env = dut.environment;
+        let binding = env.get_binding("x");
+        assert!(binding.is_some());
+        let binding_val = binding.unwrap();
+        assert!(matches!(*binding_val.borrow(), DataObject::Number(3)));
+    }
+
+    #[test]
     fn test_defun() {
         let mut dut = LispInterpreter::new(Environment::new_root());
         let ast = Container::from(vec![
@@ -965,6 +1124,37 @@ mod tests {
     }
 
     #[test]
+    fn test_defun_with_sexp_param() {
+        let mut dut = LispInterpreter::new(Environment::new_root());
+        let ast = Container::from(vec![
+            symbol("defun".to_string()),
+            symbol("add".to_string()),
+            Container::from(vec![symbol("a".to_string()), symbol("b".to_string())]),
+            Container::from(vec![
+                symbol("+".to_string()),
+                symbol("a".to_string()),
+                symbol("b".to_string()),
+            ]),
+        ]);
+
+        ast.visit(&mut dut).unwrap();
+
+        // Verify the function was defined
+        let env = dut.environment;
+        let fun = env.get_function("add");
+        assert!(fun.is_ok());
+
+        // Test the defined function with sexp parameter
+        let test_ast = Container::from(vec![
+            symbol("add".to_string()),
+            Container::from(vec![symbol("+".to_string()), number(1), number(2)]),
+            number(3),
+        ]);
+        let result = eval_s_exp(&env, &test_ast).unwrap();
+        assert!(matches!(*result.borrow(), DataObject::Number(6)));
+    }
+
+    #[test]
     fn test_return_from() {
         let mut dut = LispInterpreter::new(Environment::new_root());
         let ast = Container::from(vec![
@@ -989,6 +1179,96 @@ mod tests {
         let test_ast = cons(symbol("test-fun".to_string()), nil());
         let result = eval_s_exp(&env, &test_ast).unwrap();
         assert!(matches!(*result.borrow(), DataObject::Number(42)));
+    }
+
+    #[test]
+    fn test_return_from_with_sexp_value() {
+        let mut dut = LispInterpreter::new(Environment::new_root());
+        let ast = Container::from(vec![
+            symbol("defun".to_string()),
+            symbol("test-fun".to_string()),
+            nil(),
+            Container::from(vec![
+                symbol("return-from".to_string()),
+                symbol("test-fun".to_string()),
+                Container::from(vec![symbol("+".to_string()), number(1), number(41)]),
+            ]),
+        ]);
+
+        ast.visit(&mut dut).unwrap();
+
+        // Verify the function was defined
+        let env = dut.environment;
+        let fun = env.get_function("test-fun");
+        assert!(fun.is_ok());
+
+        // Test the defined function
+        let test_ast = cons(symbol("test-fun".to_string()), nil());
+        let result = eval_s_exp(&env, &test_ast).unwrap();
+        assert!(matches!(*result.borrow(), DataObject::Number(42)));
+    }
+
+    #[test]
+    fn test_let() {
+        let mut dut = LispInterpreter::new(Environment::new_root());
+        let ast = Container::from(vec![
+            symbol("let".to_string()),
+            Container::from(vec![
+                Container::from(vec![symbol("x".to_string()), number(1)]),
+                Container::from(vec![symbol("y".to_string()), number(2)]),
+            ]),
+            Container::from(vec![
+                symbol("+".to_string()),
+                symbol("x".to_string()),
+                symbol("y".to_string()),
+            ]),
+        ]);
+
+        ast.visit(&mut dut).unwrap();
+        assert!(dut.result.is_some());
+        let result = dut.result.unwrap();
+        assert!(matches!(*result.borrow(), DataObject::Number(3)));
+
+        // Verify the bindings were not created in the outer environment
+        let env = dut.environment;
+        let x_binding = env.get_binding("x");
+        assert!(x_binding.is_none());
+
+        let y_binding = env.get_binding("y");
+        assert!(y_binding.is_none());
+    }
+
+    #[test]
+    fn test_let_with_sexp_value() {
+        let mut dut = LispInterpreter::new(Environment::new_root());
+        let ast = Container::from(vec![
+            symbol("let".to_string()),
+            Container::from(vec![
+                Container::from(vec![symbol("x".to_string()), number(1)]),
+                Container::from(vec![
+                    symbol("y".to_string()),
+                    Container::from(vec![symbol("+".to_string()), number(1), number(1)]),
+                ]),
+            ]),
+            Container::from(vec![
+                symbol("+".to_string()),
+                symbol("x".to_string()),
+                symbol("y".to_string()),
+            ]),
+        ]);
+
+        ast.visit(&mut dut).unwrap();
+        assert!(dut.result.is_some());
+        let result = dut.result.unwrap();
+        assert!(matches!(*result.borrow(), DataObject::Number(3)));
+
+        // Verify the bindings were not created in the outer environment
+        let env = dut.environment;
+        let x_binding = env.get_binding("x");
+        assert!(x_binding.is_none());
+
+        let y_binding = env.get_binding("y");
+        assert!(y_binding.is_none());
     }
 
     #[test]
