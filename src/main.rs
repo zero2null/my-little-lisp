@@ -14,6 +14,9 @@ use my_little_lisp::{
 #[command(author, version, about, long_about = None)]
 struct Args {
     input_file: Option<PathBuf>,
+
+    #[arg(long, short('v'), default_value_t = false)]
+    verbose: bool,
 }
 
 fn main() {
@@ -34,16 +37,25 @@ fn main() {
 
     let cnt = parser
         .inspect(|x| {
-            let buf: Vec<u8> = Vec::new();
-            let mut dut = LispSerializer::new(buf, true);
-            x.visit(&mut dut).unwrap();
-            let buf = dut.get_writer();
-            let ascii = String::from_utf8_lossy(&buf);
-            println!("{}", ascii);
+            if args.verbose {
+                let buf: Vec<u8> = Vec::new();
+                let mut ser = LispSerializer::new(buf, true);
+                x.visit(&mut ser).unwrap();
+                let buf = ser.get_writer();
+                let ascii = String::from_utf8_lossy(&buf);
+                println!("IN: {}", ascii);
+            }
         })
-        .map(|x| {
-            let result = eval_s_exp(&environment, &x);
-            println!("{:?}", result)
+        .inspect(|x| {
+            let result = eval_s_exp(&environment, &x).unwrap();
+            if args.verbose {
+                let buf: Vec<u8> = Vec::new();
+                let mut ser = LispSerializer::new(buf, true);
+                result.visit(&mut ser).unwrap();
+                let buf = ser.get_writer();
+                let ascii = String::from_utf8_lossy(&buf);
+                println!("OUT: {}", ascii);
+            }
         })
         .count();
 
