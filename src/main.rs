@@ -1,5 +1,8 @@
-use std::io::Read;
+use std::fs::File;
+use std::io::{BufReader, Read};
+use std::path::PathBuf;
 
+use clap::command;
 use my_little_lisp::{
     interpreter::{Environment, eval_s_exp},
     parser::Parser,
@@ -7,11 +10,22 @@ use my_little_lisp::{
     serializer::LispSerializer,
 };
 
-fn main() {
-    println!("Hello, world!");
+#[derive(clap::Parser, Debug)]
+#[command(author, version, about, long_about = None)]
+struct Args {
+    input_file: Option<PathBuf>,
+}
 
-    let stdin = std::io::stdin();
-    let reader = std::io::BufReader::new(stdin);
+fn main() {
+    let args = <Args as clap::Parser>::parse();
+
+    let reader: Box<dyn Read> = match args.input_file {
+        Some(path) => {
+            let file = File::open(path).expect("Failed to open file");
+            Box::new(BufReader::new(file))
+        }
+        None => Box::new(BufReader::new(std::io::stdin())),
+    };
 
     let scanner = Scanner::new(reader.bytes().map(|x| x.unwrap() as char));
     let parser = Parser::new(scanner);
