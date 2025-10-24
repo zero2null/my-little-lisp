@@ -19,6 +19,7 @@
       let
         overlays = [
           (import rust-overlay)
+
         ];
         pkgs = import nixpkgs {
           inherit system overlays;
@@ -27,8 +28,17 @@
             extensions = [
               "rust-src" # for rust-analyzer
               "rust-analyzer"
+              "rust-std"
             ];
+            targets = [ "wasm32-unknown-unknown" ];
           };
+        # rust_latest_wasm = (
+        #     pkgs.rust-bin.stable.latest.default.override {
+        #       extensions = [ "rust-std" ];
+        #       targets = [ "wasm32-unknown-unknown" ];
+        #     }
+        # );
+
       in
       with pkgs;
       {
@@ -38,6 +48,9 @@
             cowsay
 
             rust
+            trunk
+            wasm-bindgen-cli
+
           ];
 
           GREETING = "YET-ANOTHER_GALLERY dev environment";
