@@ -1,3 +1,5 @@
+use std::cell::RefCell;
+
 use leptos::prelude::*;
 use lib_lisp::{
     interpreter::{Environment, eval_s_exp},
@@ -7,13 +9,35 @@ use lib_lisp::{
 };
 use log::debug;
 
+struct SignalWriter {
+    output: WriteSignal<String>,
+}
+
+impl std::io::Write for SignalWriter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let ascii = String::from_utf8_lossy(buf);
+        let ascii = dbg!(ascii);
+        self.output.update(|x| {
+            x.push_str(&ascii);
+            x.push('\n');
+        });
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 fn run_lisp(src: &str, output: WriteSignal<String>) {
     let scanner = Scanner::new(src.bytes().map(|x| x as char));
     let parser = Parser::new(scanner);
 
     let environment = Environment::new_root();
 
-    let cnt = parser
+    environment.set_print_output(std::rc::Rc::new(RefCell::new(SignalWriter { output })));
+
+    let count = parser
         .inspect(|x| {
             if true {
                 let buf: Vec<u8> = Vec::new();
@@ -40,12 +64,12 @@ fn run_lisp(src: &str, output: WriteSignal<String>) {
             }
         })
         .count();
-    debug!("Count: {:?}", cnt);
+    debug!("Count: {:?}", count);
 }
 
 #[component]
 fn App() -> impl IntoView {
-    let (src, set_src) = signal("(+ 1 2)".to_string());
+    let (src, set_src) = signal("(+ 1 2)\n(print \"Hallo Welt\")".to_string());
     let (result, set_result) = signal("".to_string());
 
     view! {
