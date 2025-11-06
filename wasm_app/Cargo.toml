@@ -6,8 +6,11 @@ edition = "2024"
 [dependencies]
 console_error_panic_hook = "0.1.7"
 console_log = "1.0.0"
+js-sys = "0.3.82"
 leptos = { version = "0.8.3", features = ["csr"] }
 lib_lisp = { path = "../lib_lisp" }
 log = "0.4.28"
+serde = "1.0.228"
+serde-wasm-bindgen = "0.6.5"
 wasm-bindgen = "0.2.104"
-web-sys = { version = "0.3.81", features = ["Window", "Document", "HtmlElement", "Text"] }
+web-sys = { version = "0.3.81", features = ["Window", "Document", "HtmlElement", "Text", "Worker", "DedicatedWorkerGlobalScope", "Window", "BlobPropertyBag", "Url", "MessageEvent"] }
