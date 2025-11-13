@@ -13,9 +13,15 @@ fn worker_new(name: &str) -> Worker {
         .origin()
         .expect("origin to be available");
 
+    let pathname = window()
+        .expect("window to be available")
+        .location()
+        .pathname()
+        .expect("pathname to be available");
+
     let script = Array::new();
     script.push(
-        &format!(r#"importScripts("{origin}/{name}.js");wasm_bindgen("{origin}/{name}_bg.wasm");"#)
+        &format!(r#"importScripts("{origin}{pathname}{name}.js");wasm_bindgen("{origin}{pathname}{name}_bg.wasm");"#)
             .into(),
     );
 
