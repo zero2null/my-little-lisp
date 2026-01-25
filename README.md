@@ -1,16 +1,17 @@
 # My Little Lisp
+Minimal Lisp Interpreter written in Rust, supporting a subset of Common Lisp features.
 
-A very simple and minimalist Lisp interpreter written in Rust. It is supposed to support some arbitrary subset of common Lisp.
+## Features
+- **Data Types:** Integers, Strings
+- **Arithmetic:** `+`, `-`, `*`, `/`
+- **Comparisons:** `<`, `>`, `<=`, `>=`
+- **Special Forms:** `cons`, `car`, `cdr`, `defun`, `defvar`, `setf`, `return-from`, `let`, `progn`, `if`, `loop`, `while`
+- **I/O:** Basic `print` to stdout
 
-So far it supports:
-- Numeric (int) and string as elementary data types
-- Some numeric operations: `+`, `-`, `*`, `/`
-- Numeric comparison: `<`, `>`, `<=`, `>=`
-- Some special forms: `cons`, `car`, `cdr`, `defun`, `defvar`, `setf`, `retunr-form`, `let`, `progn`, `if`, `loop`, `while`
-- A very simple `print` to write strings to stdout.
+## Demo
+A [WASM build](https://zero2null.github.io/my-lisp/) is available.
 
-However I stopped working when I was able to run a simple program for calculating a Mandelbrot set.:
-
+*Development status: Paused after implementing a Mandelbrot set calculator:*
 ```
 ❯ cargo run -- mandel.cl
    Compiling my-little-lisp v0.1.0 (/home/simon/Projects/my-little-lisp)
