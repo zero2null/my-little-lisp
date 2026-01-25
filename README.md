@@ -9,7 +9,7 @@ Minimal Lisp Interpreter written in Rust, supporting a subset of Common Lisp fea
 - **I/O:** Basic `print` to stdout
 
 ## Demo
-A [WASM build](https://zero2null.github.io/my-lisp/) is available.
+A [WASM build](https://zero2null.github.io/my-little-lisp/) is available.
 
 *Development status: Paused after implementing a Mandelbrot set calculator:*
 ```
