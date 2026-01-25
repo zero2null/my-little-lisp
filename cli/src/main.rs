@@ -3,7 +3,7 @@ use std::io::{BufReader, Read};
 use std::path::PathBuf;
 
 use clap::command;
-use my_little_lisp::{
+use lib_lisp::{
     interpreter::{Environment, eval_s_exp},
     parser::Parser,
     scanner::Scanner,

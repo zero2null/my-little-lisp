@@ -179,6 +179,17 @@ impl Environment {
             None => self.clone(),
         }
     }
+
+    pub fn set_print_output<T>(&self, writer: Rc<RefCell<T>>)
+    where
+        T: std::io::Write + 'static,
+    {
+        let runner = move |env: &Environment, symbol: &str, param: Container| {
+            mk_global_op_print(writer.clone(), env, symbol, param)
+        };
+
+        self.insert_function("print".to_string(), Rc::new(runner));
+    }
 }
 
 struct LispInterpreter {
@@ -656,11 +667,15 @@ fn global_op_while(
     }
 }
 
-fn global_op_print(
+fn mk_global_op_print<T>(
+    writer: Rc<RefCell<T>>,
     _env: &Environment,
     _symbol: &str,
     param: Container,
-) -> Result<Container, LispError> {
+) -> Result<Container, LispError>
+where
+    T: std::io::Write,
+{
     // (print ...)
 
     for item in param.iter() {
@@ -670,9 +685,9 @@ fn global_op_print(
             DataObject::Float(_) => todo!(),
             DataObject::Text(str) => {
                 if str == "\\n" {
-                    print!("\n")
+                    write!(writer.borrow_mut(), "\n").unwrap()
                 } else {
-                    print!("{}", str)
+                    write!(writer.borrow_mut(), "{}", str).unwrap()
                 }
             }
             DataObject::Symbol(_) => todo!(),
@@ -682,6 +697,15 @@ fn global_op_print(
         }
     }
     Ok(nil())
+}
+
+fn global_op_print(
+    _env: &Environment,
+    _symbol: &str,
+    param: Container,
+) -> Result<Container, LispError> {
+    let mut stdout = std::io::stdout();
+    mk_global_op_print(Rc::new(RefCell::new(&mut stdout)), _env, _symbol, param)
 }
 
 fn math_op(
